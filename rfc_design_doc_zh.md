@@ -212,8 +212,8 @@ sequenceDiagram
   - [Diffusion Continuous Batching](https://github.com/vllm-project/vllm-omni/blob/main/docs/design/feature/diffusion_continuous_batching.md)
 - **参考性能负载**：
   - [Qwen-Image Serving Performance — Dataset C Mix-Resolution](https://github.com/vllm-project/vllm-omni/blob/main/benchmarks/diffusion/performance_dashboard/qwen_image_serving_performance.md#dataset-c-mix-resolution)
-- **关联 RFC 与实现 PR**：
-  - [Draft PR #11527](https://github.com/vllm-project/vllm-omni/pull/11527)。异步非阻塞 KV 接收与 Dense/Paged 统一控制面将另行通过独立 RFC 跟进。
+- **关联 RFC 与实现 PR**
+  - [RFC #11528](https://github.com/vllm-project/vllm-omni/issues/11528) · [Draft PR #11527](https://github.com/vllm-project/vllm-omni/pull/11527)。异步非阻塞 KV 接收与 Dense/Paged 统一控制面将另行通过独立 RFC 跟进。
 - **HunyuanImage-3.0 DiT PP 相关 RFC / PR**：
   - [RFC #4617 — Pipeline Parallelism + grouped step-batching for the HunyuanImage-3.0 DiT pipeline](https://github.com/vllm-project/vllm-omni/issues/4617)：直接相关的 HunyuanImage-3.0 DiT PP 设计，聚焦 grouped `step_execution` 中按请求与 CFG 分支进行 microbatching；RFC 当前仍为 open。它提供模型级 PP 与 Step-PP 的设计参考，但不覆盖本文的两阶段异步提交或跨请求在途 batch 调度。
   - [PR #4618 — Pipeline Parallelism for HunyuanImage-3.0 DiT-only (+ grouped step path)](https://github.com/vllm-project/vllm-omni/pull/4618)：#4617 对应的实现尝试，覆盖 DiT layer slicing、grouped step 执行中的 PP 和 pipeline microbatching；PR 于 2026-10-09 关闭且未合并。讨论指出需要进一步考虑 PP 与 grouped step execution 的抽象方式。

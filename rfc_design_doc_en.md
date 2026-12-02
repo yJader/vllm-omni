@@ -197,7 +197,7 @@ All six runs verified request seeds, image counts, and dimensions.
   - [Async Diffusion Output](https://github.com/vllm-project/vllm-omni/blob/main/docs/design/feature/async_diffusion_output.md)
   - [Diffusion Continuous Batching](https://github.com/vllm-project/vllm-omni/blob/main/docs/design/feature/diffusion_continuous_batching.md)
 - **Benchmark workload.** [Qwen-Image Serving Performance, Dataset C Mix-Resolution](https://github.com/vllm-project/vllm-omni/blob/main/benchmarks/diffusion/performance_dashboard/qwen_image_serving_performance.md#dataset-c-mix-resolution)
-- **RFC and implementation links.** [Draft PR #11527](https://github.com/vllm-project/vllm-omni/pull/11527). Asynchronous non-blocking KV reception and unified Dense/Paged KV control-plane abstractions will be tracked under a separate RFC.
+- **RFC and implementation links.** [RFC #11528](https://github.com/vllm-project/vllm-omni/issues/11528) · [Draft PR #11527](https://github.com/vllm-project/vllm-omni/pull/11527). Asynchronous non-blocking KV reception and unified Dense/Paged KV control-plane abstractions will be tracked under a separate RFC.
 - **Related HunyuanImage-3.0 DiT PP work**
   - The open HunyuanImage-3.0 PP RFC covers model-level PP and microbatching by request and CFG branch in grouped `step_execution`. Its scope stops before two-phase asynchronous submission and cross-request in-flight scheduling. [RFC #4617](https://github.com/vllm-project/vllm-omni/issues/4617)
   - The corresponding implementation attempted DiT layer slicing and grouped step pipeline microbatching. It was closed on October 9, 2026 without merging. Discussion called for further work on the PP and grouped-execution abstractions. [PR #4618](https://github.com/vllm-project/vllm-omni/pull/4618)
