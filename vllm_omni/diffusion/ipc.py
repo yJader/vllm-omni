@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
-"""IPC utilities for transferring large tensors via POSIX shared memory.
+"""Diffusion worker IPC messages and shared-memory payload helpers.
 
-Used by Hop1 (GPU worker <-> scheduler) to avoid pickling large video tensors
-through the MessageQueue. Tensors above ``_SHM_TENSOR_THRESHOLD`` are copied
-into a named shared-memory segment; only a lightweight metadata dict is
-serialised through the queue.
+Workers exchange RPCs over MessageQueue. Large output tensors travel via
+POSIX shared memory. Only their metadata is serialized through the queue.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any, TypeGuard
 
 import numpy as np
@@ -44,6 +43,21 @@ _failed_shm_copies: list[tuple[Any, torch.Tensor, torch.Tensor, torch.Stream]] =
 # Sentinel so compute-then-assign packing can tell "field not packed" apart from
 # "field packed to None".
 _UNSET = object()
+
+
+@dataclass(frozen=True, slots=True)
+class _RpcProgress:
+    """An execution RPC can admit more work while its result is still pending."""
+
+    rpc_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkerExecutionFailed:
+    """A rank failed in distributed execution, possibly after the RPC returned."""
+
+    rpc_id: str
+    error: str
 
 
 class _SharedMemoryLease:

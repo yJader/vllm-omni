@@ -17,6 +17,10 @@ from vllm_omni.inputs.data import OmniDiffusionSamplingParams
 pytestmark = [pytest.mark.core_model, pytest.mark.diffusion, pytest.mark.cpu]
 
 
+class _Pipeline(PipelineParallelMixin, CFGParallelMixin):
+    pass
+
+
 class _Work:
     def __init__(self):
         self.waits = 0
@@ -33,7 +37,7 @@ class _Work:
 @pytest.fixture
 def pending_feedback():
     runner = object.__new__(DiffusionModelRunner)
-    runner.pipeline = SimpleNamespace()
+    runner.pipeline = _Pipeline()
     state = StepRequestState(
         request_id="request",
         sampling=OmniDiffusionSamplingParams(),
@@ -64,7 +68,13 @@ def test_release_drains_feedback_before_model_hook(pending_feedback):
     """Mid-batch abort still drains to avoid leaking comm handles."""
     runner, state, _, work = pending_feedback
     observations = []
-    runner.pipeline.release_step_request = lambda state: observations.append(work.waits)
+    release = runner.pipeline.release_step_request
+
+    def observe(state):
+        release(state)
+        observations.append(work.waits)
+
+    runner.pipeline.release_step_request = observe
 
     assert not state.request_denoise_completed
 
@@ -92,10 +102,13 @@ def test_release_continues_after_request_cleanup_failure(pending_feedback, monke
     def fail():
         raise error
 
+    real_release = runner.pipeline.release_step_request
+
     def release(state):
+        released.append(state.request_id)
         if state is failed and failure_boundary == "release":
             fail()
-        released.append(state.request_id)
+        real_release(state)
 
     if failure_boundary == "receive":
         monkeypatch.setattr(work, "wait", fail)
@@ -104,15 +117,14 @@ def test_release_continues_after_request_cleanup_failure(pending_feedback, monke
     with pytest.raises(RuntimeError, match="request cleanup failed") as exc:
         runner.release_step_requests([failed.request_id, failed.request_id, peer.request_id])
 
-    expected_released = [failed.request_id, peer.request_id] if failure_boundary == "receive" else [peer.request_id]
     assert exc.value is error
     assert peer_work.waits == 1
-    assert released == expected_released
+    assert released == [failed.request_id, peer.request_id]
     assert not runner.state_cache
     assert runner.input_batch is None
 
     runner.release_step_requests([failed.request_id, peer.request_id])
-    assert released == expected_released
+    assert released == [failed.request_id, peer.request_id]
 
 
 @pytest.mark.parametrize("terminal", ["completed", "interrupted", "failed"])
@@ -120,8 +132,10 @@ def test_terminal_step_drains_feedback_before_model_hook(pending_feedback, termi
     """Unused feedback still owns receive storage until retirement drains it."""
     runner, state, batch, work = pending_feedback
     observations = []
+    real_release = runner.pipeline.release_step_request
 
     def release(released_state):
+        real_release(released_state)
         assert released_state is state
         assert work.waits == 1
         assert isinstance(released_state.latents, torch.Tensor)
@@ -164,13 +178,9 @@ def test_plain_tensor_updates_refresh_cached_batch(pending_feedback):
 def test_release_drains_pp_sends_after_feedback(pending_feedback):
     """Pipeline PP sends are drained by the pipeline hook, not the runner."""
 
-    class Pipeline(PipelineParallelMixin, CFGParallelMixin):
-        pass
-
     runner, state, _, receive_work = pending_feedback
     assert not state.request_denoise_completed
 
-    runner.pipeline = Pipeline()
     send_work = _Work()
     runner.pipeline._pp_send_work = [send_work]
 
@@ -183,11 +193,7 @@ def test_release_drains_pp_sends_after_feedback(pending_feedback):
 
 
 def test_release_clears_and_drains_remaining_pp_sends_on_error(pending_feedback, monkeypatch):
-    class Pipeline(PipelineParallelMixin, CFGParallelMixin):
-        pass
-
     runner, state, _, receive_work = pending_feedback
-    runner.pipeline = Pipeline()
     failed_send = _Work()
     trailing_send = _Work()
     send_error = RuntimeError("send failed")

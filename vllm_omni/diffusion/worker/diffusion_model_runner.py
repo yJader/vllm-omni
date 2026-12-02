@@ -58,7 +58,6 @@ from vllm_omni.diffusion.diffusion_kv.paged_attention_adapter import (
 )
 from vllm_omni.diffusion.distributed.member_batch import BatchMember, ExecutionBatch
 from vllm_omni.diffusion.distributed.parallel_state import get_classifier_free_guidance_rank
-from vllm_omni.diffusion.distributed.pipeline_parallel import AsyncLatents
 from vllm_omni.diffusion.forward_context import bind_attention_schedule, set_forward_context
 from vllm_omni.diffusion.graph import warn_if_denoise_graph_unsupported
 from vllm_omni.diffusion.interaction.coordinator import InteractionCoordinator
@@ -1274,41 +1273,24 @@ class DiffusionModelRunner(DiffusionStagePayloadMixin):
         release = getattr(getattr(self, "pipeline", None), "release_step_request", None)
         first_error: Exception | None = None
 
-        def _record_error(exc: Exception, action: str, request_id: str) -> None:
-            nonlocal first_error
-            if first_error is None:
-                first_error = exc
-            else:
-                logger.exception("Additional error %s for step request %s", action, request_id)
-
         for request_id in request_ids:
             cached_state = self.state_cache.pop(request_id, None)
             batch_state = batch_states.pop(request_id, None)
             state = cached_state or batch_state
             if state is None:
                 continue
-            # Unused final feedback still owns an in-flight receive buffer.
-            # Keep the state alive locally and drain it before the model hook.
-            try:
-                self._drain_pending_latents(state)
-            except Exception as exc:  # noqa: BLE001 - still run model hook and finish retiring the batch
-                _record_error(exc, "draining pending latents", request_id)
             if callable(release):
                 try:
                     release(state)
                 except Exception as exc:  # noqa: BLE001 - finish retiring the rest of the batch
-                    _record_error(exc, "releasing", request_id)
+                    if first_error is None:
+                        first_error = exc
+                    else:
+                        logger.exception("Additional error releasing step request %s", request_id)
         if batch is not None and any(request_id in batch.request_ids for request_id in request_ids):
             self.input_batch = None
         if first_error is not None:
             raise first_error
-
-    @staticmethod
-    def _drain_pending_latents(state: StepRequestState | None) -> None:
-        """Resolve pending feedback before consuming or releasing request latents."""
-        latents = getattr(state, "latents", None)
-        if state is not None and isinstance(latents, AsyncLatents):
-            state.latents = latents.resolve()
 
     def _remove_paged_kv_requests(self, request_ids: Sequence[str]) -> None:
         """Remove paged-KV rows for retired requests when scheduler-managed KV is active."""
@@ -1396,9 +1378,10 @@ class DiffusionModelRunner(DiffusionStagePayloadMixin):
         assert pipeline is not None, "Model not loaded. Call load_model() first."
         prepared_states: list[StepRequestState] = []
         error_outputs: list[RunnerOutput] = []
+        resolve_inputs = getattr(pipeline, "resolve_step_inputs", None)
         for state in states:
-            # Consume PP feedback only when the next step gathers the latents.
-            self._drain_pending_latents(state)
+            if resolve_inputs is not None:
+                resolve_inputs(state)
             if state.request_id in new_request_ids or state.pending_chunk_boundary:
                 # Everything that requires rank-synchronization must be called
                 # inside a try, record the exception and handle with `_dit_any_rank_failed`.
@@ -1407,7 +1390,6 @@ class DiffusionModelRunner(DiffusionStagePayloadMixin):
                 # all-reduce here while every peer proceeds into it, and the
                 # peers then hang on the NCCL collective until timeout.
                 def _abort_prep_failure(per_req_exc: BaseException | None) -> None:
-                    self._drain_pending_latents(state)
                     _abort_stepwise_prep(self.state_cache, state, error_outputs, per_req_exc)
 
                 per_req_exc: BaseException | None = None
@@ -1480,9 +1462,8 @@ class DiffusionModelRunner(DiffusionStagePayloadMixin):
         interrupted: bool = False,
     ) -> None:
         """Step-after update: clear cached state for completed request."""
-        # Gathering pending PP feedback would block PP0 before it can accept
-        # another batch. The next prepare gathers it after resolving the receive.
-        if not any(isinstance(state.latents, AsyncLatents) for state in states):
+        can_repack = getattr(self.pipeline, "can_repack_step_latents", None)
+        if can_repack is None or can_repack(states):
             if isinstance(input_batch.latents, list):
                 input_batch.latents = [state.latents for state in states]
             else:
@@ -1794,7 +1775,7 @@ class DiffusionModelRunner(DiffusionStagePayloadMixin):
                                 )
                             )
                         except Exception as per_req_exc:
-                            self._drain_pending_latents(req)
+                            # The batch still owns the state until the retirement hook.
                             self.state_cache.pop(req.request_id, None)
                             logger.error(
                                 "Stepwise per-request error for %s: %s",

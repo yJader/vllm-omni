@@ -26,7 +26,7 @@ from vllm_omni.diffusion.media import (
     VideoTensorSpec,
     VideoValueRange,
 )
-from vllm_omni.diffusion.worker.diffusion_worker import WorkerProc
+from vllm_omni.diffusion.worker.diffusion_worker import WorkerProc, _AsyncOutputJob
 from vllm_omni.diffusion.worker.utils import BatchRunnerOutput, RunnerOutput
 
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
@@ -146,8 +146,8 @@ class TestReturnResultAsyncPath:
         # Should have placed work item in async_output_queue
         assert not proc._async_output_queue.empty()
         item = proc._async_output_queue.get_nowait()
-        assert item[0] is output
-        assert item[1] == enqueued_msg.async_output_id
+        assert item.output is output
+        assert item.async_output_id == enqueued_msg.async_output_id
 
     def test_batch_runner_output_triggers_async_path(self, mocker):
         """BatchRunnerOutput in request-mode should also go through async path."""
@@ -297,7 +297,7 @@ class TestAsyncOutputLoopLogic:
 
         output = DiffusionOutput(output="data")
         gpu_event = mocker.MagicMock()
-        proc._async_output_queue.put((output, "abc123", gpu_event))
+        proc._async_output_queue.put(_AsyncOutputJob(output, "abc123", gpu_event))
 
         # Run the real _async_output_loop in a background thread.
         t = threading.Thread(target=proc._async_output_loop, daemon=True)
@@ -365,7 +365,7 @@ class TestAsyncOutputLoopLogic:
         mock_torch.accelerator.current_accelerator.return_value.type = "cpu"
         mocker.patch("vllm_omni.diffusion.worker.diffusion_worker.torch", mock_torch)
 
-        proc._async_output_queue.put((output, "late-failure", None))
+        proc._async_output_queue.put(_AsyncOutputJob(output, "late-failure"))
         proc._async_output_queue.put(None)
         proc._async_output_loop()
 

@@ -360,17 +360,28 @@ but either message may reach the executor first. The result pump and
 
 #### Step PP completion
 
-`submit_step()` broadcasts one batch to all workers and returns two Futures. Workers select reply roles by their
-logical PP stage and stage-leader rank; each role has its own RPC ID.
+The Engine registers one completion consumer when its busy loop starts.
+`submit_step(batch_id, scheduler_output)` uses the batch ID as the RPC ID and
+broadcasts `execute_stepwise` to every rank. The Executor uses the same async
+RPC submission, pending futures, and result pumps as request execution.
+Blocking `execute_step()` during warmup waits on the RPC future.
 
-| Reply role | Future | Completion boundary |
+| Producer | Event | Completion boundary |
 | --- | --- | --- |
-| First-stage leader (`entry`) | `pp0_done` | Local execution returned; the Engine may submit another batch if capacity permits |
-| Last-stage leader (`result`) | `step_done` | Last-stage device execution completed and the step output is ready (including decode and output packing for finished requests) |
+| First-stage leader | RPC progress | Local execution returned; the Engine may submit another batch while the RPC stays pending |
+| Last-stage leader | `RPC_RESULT` | The step result is ready (including decode and output packing for finished requests) |
+| Any worker | Worker execution failure | A step failed; all pending RPCs fail and the executor is marked dead |
 
-The Engine retires results in submission order and returns batch capacity only after retirement. `pp0_done` allows
-submission but does not release capacity or clear a request's in-flight state. The result pump completes both Futures
-independently of further Engine submissions.
+The Engine's step window has one entry slot and a bounded set of in-flight
+batches. Entry readiness or a result releases only the matching entry slot.
+A slot in the batch window is returned when the Engine commits its result,
+in dispatch order. The busy loop and control barriers use the same commit
+path, applying queued aborts before the scheduler consumes the result. The
+scheduler owns request-level in-flight state.
+
+`PipelineParallelMixin` owns activation and latent feedback communication. The Runner invokes optional pipeline
+hooks at input preparation and request retirement. It asks whether the step tail can repack the current latents
+without waiting, so PP0 can report entry readiness while feedback is still pending.
 
 See [Async diffusion output](../../feature/async_diffusion_output.md#step-mode-pp-output) for background output packing.
 

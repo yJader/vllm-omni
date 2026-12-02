@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
+from collections.abc import Sequence
 from functools import wraps
 from typing import TYPE_CHECKING, Any
 
@@ -227,8 +228,28 @@ class PipelineParallelMixin("CFGParallelMixin" if TYPE_CHECKING else object):  #
         if first_error is not None:
             raise first_error
 
+    @staticmethod
+    def resolve_step_inputs(state: "StepRequestState") -> None:
+        """Resolve this request's feedback when the next step consumes it."""
+        latents = getattr(state, "latents", None)
+        if isinstance(latents, AsyncLatents):
+            state.latents = latents.resolve()
+
+    @staticmethod
+    def can_repack_step_latents(states: Sequence["StepRequestState"]) -> bool:
+        """Allow repacking at the step tail only if it cannot wait for feedback."""
+        return not any(isinstance(state.latents, AsyncLatents) for state in states)
+
     def release_step_request(self, state: "StepRequestState") -> None:
-        """Drain PP sends before retiring a completed, cancelled or failed request."""
+        """Drain unused feedback and outstanding sends before retiring a request."""
+        try:
+            self.resolve_step_inputs(state)
+        except Exception:
+            try:
+                self._sync_pp_send()
+            except Exception:
+                logger.exception("Additional error draining PP sends for %s", state.request_id)
+            raise
         self._sync_pp_send()
 
     def predict_noise_maybe_with_cfg(
