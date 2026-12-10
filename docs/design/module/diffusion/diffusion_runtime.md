@@ -262,6 +262,22 @@ computing different requests.
 `step_scheduler()`; completed requests run `post_decode()`. The scheduler keeps
 only lifecycle and progress metadata—it does not hold model tensors.
 
+By default each runner call advances one denoise step. A runner subclass may
+opt in to chunk-step grouping; the AR runner does. It then advances a lone
+streaming request whose pipeline declares `supports_chunk_step_grouping`
+through the penultimate step of its chunk in one call. Later steps reuse the
+cached request without admission or connector work. The final step runs in
+the next call, so the scheduler can process interactions before the chunk
+boundary. A one-step chunk finishes in its first call.
+
+A streaming pipeline may hold a request at a chunk boundary. After a clean,
+nonterminal chunk the runner asks the pipeline's `ar_diffusion_step_wait` hook
+whether the request waits; the scheduler then owns the deadline and the wake
+reason. On the next call the runner passes that reason to
+`ar_diffusion_resume_step` once, before batching and inside any session binding
+of a runner subclass. A resume failure releases the scheduled requests through
+the stepwise exception path.
+
 **Step mode is also the path for streaming diffusion output**. Enabling
 `streaming_output` turns on step execution if needed. Chunk-capable pipelines
 can emit intermediate outputs through the same request stream; final-only step
@@ -360,17 +376,28 @@ but either message may reach the executor first. The result pump and
 
 #### Step PP completion
 
-`submit_step()` broadcasts one batch to all workers and returns two Futures. Workers select reply roles by their
-logical PP stage and stage-leader rank; each role has its own RPC ID.
+The Engine registers one completion consumer when its busy loop starts.
+`submit_step(batch_id, scheduler_output)` uses the batch ID as the RPC ID and
+broadcasts `execute_stepwise` to every rank. The Executor uses the same async
+RPC submission, pending futures, and result pumps as request execution.
+Blocking `execute_step()` during warmup waits on the RPC future.
 
-| Reply role | Future | Completion boundary |
+| Producer | Event | Completion boundary |
 | --- | --- | --- |
-| First-stage leader (`entry`) | `pp0_done` | Local execution returned; the Engine may submit another batch if capacity permits |
-| Last-stage leader (`result`) | `step_done` | Last-stage device execution completed and the step output is ready (including decode and output packing for finished requests) |
+| First-stage leader | RPC progress | Local execution returned; the Engine may submit another batch while the RPC stays pending |
+| Last-stage leader | `RPC_RESULT` | The step result is ready (including decode and output packing for finished requests) |
+| Any worker | Worker execution failure | A step failed; all pending RPCs fail and the executor is marked dead |
 
-The Engine retires results in submission order and returns batch capacity only after retirement. `pp0_done` allows
-submission but does not release capacity or clear a request's in-flight state. The result pump completes both Futures
-independently of further Engine submissions.
+The Engine's step window has one entry slot and a bounded set of in-flight
+batches. Entry readiness or a result releases only the matching entry slot.
+A slot in the batch window is returned when the Engine commits its result,
+in dispatch order. The busy loop and control barriers use the same commit
+path, applying queued aborts before the scheduler consumes the result. The
+scheduler owns request-level in-flight state.
+
+`PipelineParallelMixin` owns activation and latent feedback communication. The Runner invokes optional pipeline
+hooks at input preparation and request retirement. It asks whether the step tail can repack the current latents
+without waiting, so PP0 can report entry readiness while feedback is still pending.
 
 See [Async diffusion output](../../feature/async_diffusion_output.md#step-mode-pp-output) for background output packing.
 

@@ -86,6 +86,27 @@ defines how a local stage executes.
 
 This asynchronous design avoids unnecessary blocking between denoising steps.
 
+### Forward transport on copy engines
+
+Qwen-Image supports vLLM's `CopyEngineTransport` for forward intermediate tensors. Set
+`VLLM_PP_TRANSPORT=copy_engine` on a compatible vLLM build that provides the transport.
+The Qwen-Image integration was tested with vLLM commit
+[`c410543d9`](https://github.com/vllm-project/vllm/commit/c410543d9ffff03f5f6c4a8c0ae1d3ad082c4a15).
+On CUDA, PP ranks must be in the same NVLink domain. The default
+diffusion forward path uses the PP group's tensor-dictionary transport. Scheduler feedback
+continues to send the updated latents directly from the last rank to rank 0.
+
+Set the diffusion stage's `max_num_batched_tokens` to cover the maximum rows **per
+intermediate tensor** on each rank. For Qwen-Image, a row is an image or text token,
+summed across the local batch for each stream. Include padding and packed batch rows
+in this budget. Receiving stages allocate persistent image and text buffers and restore
+the original batch and sequence dimensions before running the transformer. Sequential
+CFG consumes each branch before the same buffers are reused for the next branch.
+
+Qwen-Image TeaCache requires `pipeline_parallel_size=1`. Its extractor owns the
+complete transformer block stack and final output projection. Cache setup validates
+this requirement before installing the hook.
+
 When a pipeline class is defined, `PipelineParallelMixin` wraps its `diffuse()` method and calls `_sync_pp_send()` in a
 `finally` block after `diffuse()` returns or raises. This keeps model code free of explicit PP cleanup while still
 ensuring that the final non-blocking PP send completes before decode or later collectives.

@@ -22,6 +22,59 @@ from vllm_omni.inputs.data import OmniDiffusionSamplingParams
 pytestmark = [pytest.mark.core_model, pytest.mark.diffusion, pytest.mark.cpu]
 
 
+@pytest.mark.parametrize("pp_size", [2, 3])
+def test_teacache_rejects_qwen_pipeline_parallel_before_installing_hooks(pp_size):
+    from vllm_omni.diffusion.cache.teacache.backend import TeaCacheBackend
+    from vllm_omni.diffusion.data import DiffusionCacheConfig
+
+    transformer = _model(0, 1)
+    transformer.parallel_config.pipeline_parallel_size = pp_size
+    backend = TeaCacheBackend(DiffusionCacheConfig())
+    with pytest.raises(ValueError, match="Qwen-Image TeaCache requires pipeline_parallel_size=1"):
+        backend.enable(SimpleNamespace(transformer=transformer))
+    assert not hasattr(transformer, "_hook_registry")
+    assert not backend.enabled
+
+
+@pytest.mark.parametrize("sp_size", [1, 2, 4])
+@pytest.mark.parametrize("packed", [False, True])
+def test_copy_engine_preflight_counts_dense_and_packed_tokens(sp_size, packed):
+    pipeline = object.__new__(pipeline_module.QwenImagePipeline)
+    nn.Module.__init__(pipeline)
+    pipeline.parallel_config = SimpleNamespace(sequence_parallel_size=sp_size)
+    image = [torch.zeros(2, 6, 4), torch.zeros(1, 3, 4)] if packed else torch.zeros(3, 5, 4)
+    counts = pipeline._pp_intermediate_token_counts(
+        {"hidden_states": image, "encoder_hidden_states": torch.zeros(3, 7, 4)}
+    )
+    assert counts == {
+        "hidden_states": 15 if packed else 3 * ((5 + sp_size - 1) // sp_size),
+        "encoder_hidden_states": 21,
+    }
+
+
+@pytest.mark.parametrize("is_first_rank", [False, True])
+@pytest.mark.parametrize("branch", ["positive", "negative"])
+@pytest.mark.parametrize("stream", ["hidden_states", "encoder_hidden_states"])
+def test_copy_engine_capacity_rejected_before_any_rank_transfers(monkeypatch, is_first_rank, branch, stream):
+    pipeline = object.__new__(pipeline_module.QwenImagePipeline)
+    nn.Module.__init__(pipeline)
+    pipeline.parallel_config = SimpleNamespace(sequence_parallel_size=1)
+    pipeline.transformer = nn.Module()
+    pipeline._pp_copy_engine = SimpleNamespace(recv=Mock(side_effect=AssertionError("unexpected receive")))
+    pipeline._pp_copy_engine_max_rows = 32
+    pipeline.predict_noise = Mock(side_effect=AssertionError("unexpected forward"))
+    monkeypatch.setattr(pp_module, "get_pipeline_parallel_world_size", lambda: 2)
+    monkeypatch.setattr(pp_module, "get_pp_group", lambda: SimpleNamespace(is_first_rank=is_first_rank))
+    positive = {"hidden_states": torch.zeros(1, 2, 4), "encoder_hidden_states": torch.zeros(1, 3, 4)}
+    negative = dict(positive)
+    oversized = positive if branch == "positive" else negative
+    oversized[stream] = torch.zeros(1, 33, 4)
+    with pytest.raises(ValueError, match=f"{stream!r} has 33 rows"):
+        pipeline.predict_noise_maybe_with_cfg(True, 2.0, positive, negative)
+    pipeline.predict_noise.assert_not_called()
+    pipeline._pp_copy_engine.recv.assert_not_called()
+
+
 class _ImagePrepare(nn.Module):
     def forward(self, hidden, *args):
         return hidden + 10, None, None

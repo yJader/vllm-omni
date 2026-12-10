@@ -347,11 +347,11 @@ async def test_step_pipeline_drains_timed_out_receive_before_reusing_pages(
             engine.add_request(_request("B"))
         output_b = engine._out_streams["B"]
         await _wait_until(lambda: bool(engine.executor.batches))
-        [(batch, pp0_done, step_done)] = engine.executor.batches
-        assert batch.scheduled_request_ids == ["B"]
+        [batch] = engine.executor.batches
+        assert batch.scheduler_output.scheduled_request_ids == ["B"]
         assert connector.commits == ["A/0", "A/1", "B/0", "B/1"]
-        pp0_done.set_result(None)
-        step_done.set_result(_step_output("B"))
+        batch.entry()
+        batch.complete(_step_output("B"))
         assert (await asyncio.wait_for(output_b.get(), 2)).finished
         await _wait_until(lambda: {"A/0", "A/1"} <= retired)
         engine.executor.remove_diffusion_kv_requests.assert_called_once()

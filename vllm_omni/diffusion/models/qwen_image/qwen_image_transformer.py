@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from contextlib import nullcontext
+from dataclasses import dataclass
 from math import prod
 from typing import TYPE_CHECKING, Any
 
@@ -28,7 +29,7 @@ from vllm.model_executor.layers.linear import (
     UnquantizedLinearMethod,
 )
 from vllm.model_executor.model_loader.weight_utils import default_weight_loader
-from vllm.model_executor.models.utils import PPMissingLayer, make_layers
+from vllm.model_executor.models.utils import PPMissingLayer, make_empty_intermediate_tensors_factory, make_layers
 from vllm.sequence import IntermediateTensors
 
 from vllm_omni.quantization.component_config import safe_quant_config
@@ -45,7 +46,11 @@ from vllm_omni.diffusion.attention.layer import Attention
 from vllm_omni.diffusion.cache.base import CachedTransformer
 from vllm_omni.diffusion.data import OmniDiffusionConfig
 from vllm_omni.diffusion.distributed.hsdp_utils import is_transformer_block_module
-from vllm_omni.diffusion.distributed.parallel_state import is_pipeline_first_stage, is_pipeline_last_stage
+from vllm_omni.diffusion.distributed.parallel_state import (
+    get_classifier_free_guidance_world_size,
+    is_pipeline_first_stage,
+    is_pipeline_last_stage,
+)
 from vllm_omni.diffusion.distributed.sp_plan import (
     SequenceParallelInput,
     SequenceParallelOutput,
@@ -121,6 +126,74 @@ def _packed_qk_norm_rope_table(
         return None
     return pack_qk_norm_rope_table(
         freqs.real, freqs.imag, batch_size, dtype=torch.float32, activation_dtype=activation_dtype
+    )
+
+
+def _tensor_version(tensor: torch.Tensor) -> int | None:
+    try:
+        return tensor._version
+    except RuntimeError:
+        # Inference tensors do not expose version counters.
+        return None
+
+
+def _is_cuda_graph_capturing() -> bool:
+    if not torch.cuda.is_available():
+        return False
+    try:
+        return torch.cuda.is_current_stream_capturing()
+    except RuntimeError:
+        # Fail closed when the CUDA runtime cannot report capture state.
+        return True
+
+
+@dataclass(eq=False)
+class _QwenImageModulationCacheKey:
+    timestep: torch.Tensor
+    timestep_version: int | None
+    guidance: torch.Tensor | None
+    guidance_version: int | None
+    additional_t_cond: torch.Tensor | None
+    additional_t_cond_version: int | None
+    hidden_dtype: torch.dtype
+    hidden_device: torch.device
+
+    def matches(self, other: _QwenImageModulationCacheKey) -> bool:
+        return (
+            self.timestep is other.timestep
+            and self.timestep_version == other.timestep_version
+            and self.guidance is other.guidance
+            and self.guidance_version == other.guidance_version
+            and self.additional_t_cond is other.additional_t_cond
+            and self.additional_t_cond_version == other.additional_t_cond_version
+            and self.hidden_dtype == other.hidden_dtype
+            and self.hidden_device == other.hidden_device
+        )
+
+
+def _make_qwen_image_modulation_cache_key(
+    timestep: torch.Tensor | None,
+    guidance: torch.Tensor | None,
+    additional_t_cond: torch.Tensor | None,
+    hidden_states: torch.Tensor,
+) -> _QwenImageModulationCacheKey | None:
+    if torch.compiler.is_compiling() or torch.is_grad_enabled() or _is_cuda_graph_capturing():
+        return None
+    if timestep is None or not isinstance(timestep, torch.Tensor):
+        return None
+    if guidance is not None and not isinstance(guidance, torch.Tensor):
+        return None
+    if additional_t_cond is not None and not isinstance(additional_t_cond, torch.Tensor):
+        return None
+    return _QwenImageModulationCacheKey(
+        timestep=timestep,
+        timestep_version=_tensor_version(timestep),
+        guidance=guidance,
+        guidance_version=None if guidance is None else _tensor_version(guidance),
+        additional_t_cond=additional_t_cond,
+        additional_t_cond_version=None if additional_t_cond is None else _tensor_version(additional_t_cond),
+        hidden_dtype=hidden_states.dtype,
+        hidden_device=hidden_states.device,
     )
 
 
@@ -1123,6 +1196,47 @@ class QwenImageTransformerBlock(nn.Module):
         )
 
         self.zero_cond_t = zero_cond_t
+        self._modulation_cache: (
+            tuple[
+                _QwenImageModulationCacheKey,
+                torch.Tensor,
+                torch.Tensor,
+            ]
+            | None
+        ) = None
+
+    def _get_modulation_params(
+        self,
+        temb: torch.Tensor,
+        cache_enabled: bool,
+        timestep: torch.Tensor | None,
+        guidance: torch.Tensor | None,
+        additional_t_cond: torch.Tensor | None,
+        hidden_states: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        cache_key = None
+        if cache_enabled and not self.training:
+            cache_key = _make_qwen_image_modulation_cache_key(
+                timestep,
+                guidance,
+                additional_t_cond,
+                hidden_states,
+            )
+
+        if cache_key is None:
+            self._modulation_cache = None
+        elif self._modulation_cache is not None and self._modulation_cache[0].matches(cache_key):
+            _, img_mod_params, txt_mod_params = self._modulation_cache
+            self._modulation_cache = None
+            return img_mod_params, txt_mod_params
+
+        img_mod_params = self.img_mod(temb)
+        txt_temb = torch.chunk(temb, 2, dim=0)[0] if self.zero_cond_t else temb
+        txt_mod_params = self.txt_mod(txt_temb)
+
+        if cache_key is not None:
+            self._modulation_cache = (cache_key, img_mod_params, txt_mod_params)
+        return img_mod_params, txt_mod_params
 
     def _modulate(self, mod_params):
         """Apply modulation to input tensor"""
@@ -1140,14 +1254,20 @@ class QwenImageTransformerBlock(nn.Module):
         joint_attention_kwargs: dict[str, Any] | None = None,
         modulate_index: list[int] | None = None,
         hidden_states_mask: torch.Tensor | None = None,
+        modulation_cache_enabled: bool = False,
+        modulation_timestep: torch.Tensor | None = None,
+        modulation_guidance: torch.Tensor | None = None,
+        modulation_additional_t_cond: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         # Get modulation parameters for both streams
-        img_mod_params = self.img_mod(temb)  # [B, 6*dim]
-
-        if self.zero_cond_t:
-            temb = torch.chunk(temb, 2, dim=0)[0]
-
-        txt_mod_params = self.txt_mod(temb)  # [B, 6*dim]
+        img_mod_params, txt_mod_params = self._get_modulation_params(
+            temb,
+            modulation_cache_enabled,
+            modulation_timestep,
+            modulation_guidance,
+            modulation_additional_t_cond,
+            hidden_states,
+        )
 
         # Split modulation parameters for norm1 and norm2
         img_mod1, img_mod2 = img_mod_params.chunk(2, dim=-1)  # Each [B, 3*dim]
@@ -1279,6 +1399,18 @@ class QwenImageTransformer2DModel(CachedTransformer):
 
     _hsdp_shard_conditions = [is_transformer_block_module]
 
+    stacked_params_mapping: list[tuple[str, str, str]] = [
+        # (param_name, shard_name, shard_id)
+        # self-attn
+        (".to_qkv", ".to_q", "q"),
+        (".to_qkv", ".to_k", "k"),
+        (".to_qkv", ".to_v", "v"),
+        # cross-attn
+        (".add_kv_proj", ".add_q_proj", "q"),
+        (".add_kv_proj", ".add_k_proj", "k"),
+        (".add_kv_proj", ".add_v_proj", "v"),
+    ]
+
     # Sequence Parallelism plan (following diffusers' _cp_plan pattern)
     # Similar to Z-Image's UnifiedPrepare, we use ImageRopePrepare to create
     # a module boundary where _sp_plan can shard hidden_states and vid_freqs together.
@@ -1353,6 +1485,9 @@ class QwenImageTransformer2DModel(CachedTransformer):
         self.in_channels = in_channels
         self.out_channels = out_channels or in_channels
         self.inner_dim = num_attention_heads * attention_head_dim
+        self.make_empty_intermediate_tensors = make_empty_intermediate_tensors_factory(
+            ["hidden_states", "encoder_hidden_states"], self.inner_dim
+        )
         self.guidance_embeds = guidance_embeds
         self.quant_config = quant_config
 
@@ -1492,6 +1627,15 @@ class QwenImageTransformer2DModel(CachedTransformer):
         if self.parallel_config.sequence_parallel_size > 1:
             get_forward_context().split_text_embed_in_sp = False
 
+        # Keep the raw inputs for the eager-only modulation cache. Building the
+        # key inside each block lets regional torch.compile fail closed.
+        modulation_timestep = timestep
+        modulation_guidance = guidance
+        modulation_additional_t_cond = additional_t_cond
+        modulation_cache_enabled = bool(getattr(self, "do_true_cfg", False)) and (
+            get_classifier_free_guidance_world_size() == 1
+        )
+
         # Prepare hidden_states and RoPE via ImageRopePrepare module
         # _sp_plan will shard hidden_states and vid_freqs together via split_output=True
         # txt_freqs is kept replicated for dual-stream attention
@@ -1524,8 +1668,14 @@ class QwenImageTransformer2DModel(CachedTransformer):
                 raise ValueError("Qwen-Image non-first PP stage requires intermediate_tensors")
             # Every block updates both streams. Re-encoding the prompt here
             # would discard all text attention work from the preceding stage.
-            hidden_states = intermediate_tensors["hidden_states"]
-            encoder_hidden_states = intermediate_tensors["encoder_hidden_states"]
+            received_hidden = intermediate_tensors["hidden_states"]
+            received_encoder = intermediate_tensors["encoder_hidden_states"]
+            if received_hidden.ndim == 2:
+                # CopyEngineTransport sends one token per buffer row.
+                received_hidden = received_hidden.view_as(hidden_states)
+                received_encoder = received_encoder.view(*encoder_hidden_states.shape[:-1], self.inner_dim)
+            hidden_states = received_hidden
+            encoder_hidden_states = received_encoder
 
         # Check for SP auto_pad: create attention mask dynamically if padding was applied
         # In Ulysses mode, attention is computed on the FULL sequence (after All-to-All)
@@ -1593,6 +1743,10 @@ class QwenImageTransformer2DModel(CachedTransformer):
                 joint_attention_kwargs=attention_kwargs,
                 modulate_index=modulate_index,
                 hidden_states_mask=hidden_states_mask,
+                modulation_cache_enabled=modulation_cache_enabled,
+                modulation_timestep=modulation_timestep,
+                modulation_guidance=modulation_guidance,
+                modulation_additional_t_cond=modulation_additional_t_cond,
             )
 
         if not is_pipeline_last_stage():
@@ -1610,17 +1764,7 @@ class QwenImageTransformer2DModel(CachedTransformer):
         return Transformer2DModelOutput(sample=output)
 
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
-        stacked_params_mapping = [
-            # (param_name, shard_name, shard_id)
-            # self-attn
-            (".to_qkv", ".to_q", "q"),
-            (".to_qkv", ".to_k", "k"),
-            (".to_qkv", ".to_v", "v"),
-            # cross-attn
-            (".add_kv_proj", ".add_q_proj", "q"),
-            (".add_kv_proj", ".add_k_proj", "k"),
-            (".add_kv_proj", ".add_v_proj", "v"),
-        ]
+        stacked_params_mapping = list(self.stacked_params_mapping)
         # Expose packed shard mappings for LoRA handling of fused projections.
         self.stacked_params_mapping = stacked_params_mapping
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import Future
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from vllm.utils.import_utils import resolve_obj_by_qualname
@@ -20,24 +20,6 @@ if TYPE_CHECKING:
     from vllm_omni.diffusion.request import OmniDiffusionRequest
     from vllm_omni.diffusion.sched.interface import DiffusionSchedulerOutput
     from vllm_omni.diffusion.worker.utils import BaseRunnerOutput
-
-
-@dataclass(frozen=True)
-class PipelineStepFutures:
-    """Independent entry readiness and whole-step completion for one batch.
-
-    For asynchronous Step-PP execution:
-    * ``pp0_done`` completes when PP0 (first stage) finishes its local
-      computation and can accept another batch.
-    * ``step_done`` completes once the last stage finishes device execution
-      and produces the ``BaseRunnerOutput`` (including decode and output
-      packing for finished requests).
-
-    When PP=1 or step_execution=False, both futures complete together.
-    """
-
-    pp0_done: Future[None]
-    step_done: Future[BaseRunnerOutput]
 
 
 class DiffusionExecutor(ABC):
@@ -128,14 +110,16 @@ class DiffusionExecutor(ABC):
         """Execute step-mode work from a scheduler output."""
         pass
 
-    def submit_step(self, scheduler_output: DiffusionSchedulerOutput) -> PipelineStepFutures:
-        """Asynchronously submit a step-mode batch for execution.
+    def register_step_callbacks(
+        self,
+        on_progress: Callable[[str, BaseRunnerOutput | None], None],
+        on_failure: Callable[[Exception], None],
+    ) -> None:
+        """Bind the Step-PP consumer once. None output acknowledges entry; results also acknowledge entry."""
+        raise NotImplementedError(f"{type(self).__name__} does not support async step submission")
 
-        Returns independent futures for PP0 entry readiness and full step
-        completion. Executors without async Step-PP (PP=1, or PP>1 without
-        two-phase reply) can fall back to blocking ``execute_step`` and
-        complete both futures together.
-        """
+    def submit_step(self, batch_id: str, scheduler_output: DiffusionSchedulerOutput) -> None:
+        """Broadcast a batch for delivery to the registered Step-PP consumer."""
         raise NotImplementedError(f"{type(self).__name__} does not support async step submission")
 
     @abstractmethod

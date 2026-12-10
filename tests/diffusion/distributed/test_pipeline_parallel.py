@@ -9,7 +9,9 @@ real multi-GPU NCCL collectives.
 
 from __future__ import annotations
 
-from typing import Literal
+import sys
+from types import SimpleNamespace
+from typing import Literal, get_type_hints
 
 import pytest
 import torch
@@ -30,14 +32,22 @@ from vllm_omni.diffusion.distributed.parallel_state import (
     initialize_model_parallel,
 )
 from vllm_omni.diffusion.distributed.pipeline_parallel import AsyncLatents, PipelineParallelMixin
+from vllm_omni.diffusion.forward_context import ForwardContext, override_forward_context
 from vllm_omni.platforms import current_omni_platform
 
-_L4_TWO_GPU = hardware_marks(res={"cuda": ["L4", "B200"]}, num_cards=2)
-_L4_THREE_GPU = hardware_marks(res={"cuda": ["L4", "B200"]}, num_cards=3)
-_L4_FOUR_GPU = hardware_marks(res={"cuda": ["L4", "B200"]}, num_cards=4)
+_TWO_GPU = hardware_marks(res={"cuda": ["L4", "B200"], "rocm": "MI325"}, num_cards=2)
+_THREE_GPU = hardware_marks(res={"cuda": ["L4", "B200"], "rocm": "MI325"}, num_cards=3)
+_FOUR_GPU = hardware_marks(res={"cuda": ["L4", "B200"], "rocm": "MI325"}, num_cards=4)
 
 DeviceKind = Literal["cpu", "cuda"]
 _UNIT_MARKS = [pytest.mark.core_model, pytest.mark.diffusion, pytest.mark.cpu]
+
+
+@pytest.mark.core_model
+@pytest.mark.diffusion
+@pytest.mark.cpu
+def test_pp_mixin_annotations_resolve_without_optional_transport_import():
+    get_type_hints(PipelineParallelMixin)
 
 
 @pytest.fixture(autouse=True)
@@ -127,6 +137,8 @@ class MockPipelineParallel(PipelineParallelMixin, CFGParallelMixin):
         dtype:      Target dtype for layer weights (default: float32).
     """
 
+    supports_pp_copy_engine = True
+
     def __init__(
         self,
         num_layers: int = 4,
@@ -151,6 +163,9 @@ class MockPipelineParallel(PipelineParallelMixin, CFGParallelMixin):
         self.make_empty_intermediate_tensors = make_empty_intermediate_tensors_factory(["hidden_states"], dim)
         self.scheduler = SimpleScheduler()
 
+    def _pp_intermediate_token_counts(self, kwargs: dict) -> dict[str, int]:
+        return {"hidden_states": kwargs["x"].shape[0]}
+
     def predict_noise(self, x=None, intermediate_tensors=None, **_kwargs) -> torch.Tensor | IntermediateTensors:
         """Layer-split forward pass.
 
@@ -170,6 +185,45 @@ class MockPipelineParallel(PipelineParallelMixin, CFGParallelMixin):
         if not pp_group.is_last_rank:
             return IntermediateTensors({"hidden_states": x})
         return x
+
+
+@pytest.mark.core_model
+@pytest.mark.diffusion
+@pytest.mark.cpu
+@pytest.mark.parametrize("is_first_rank", [False, True])
+def test_copy_engine_allocation_failure_reaches_every_rank(monkeypatch, is_first_rank):
+    class _Transport:
+        pass
+
+    def fail_transport(*args):
+        pytest.fail("transport construction must follow allocation consensus")
+
+    monkeypatch.setitem(
+        sys.modules, "vllm.distributed.pp_transport", SimpleNamespace(create_pp_transport=fail_transport)
+    )
+    monkeypatch.setitem(
+        sys.modules, "vllm.distributed.pp_transport.copy_engine", SimpleNamespace(CopyEngineTransport=_Transport)
+    )
+    monkeypatch.setenv("VLLM_PP_TRANSPORT", "copy_engine")
+
+    def fail_allocation(*args):
+        raise torch.OutOfMemoryError("receiver buffers exhausted")
+
+    def gather_errors(errors, local_error, group):
+        assert (local_error is None) == is_first_rank
+        errors[:] = [None, "OutOfMemoryError('receiver buffers exhausted')"]
+
+    monkeypatch.setattr(torch.distributed, "all_gather_object", gather_errors)
+    pipeline = object.__new__(MockPipelineParallel)
+    pipeline.transformer = SimpleNamespace(make_empty_intermediate_tensors=fail_allocation)
+    pp_group = SimpleNamespace(is_first_rank=is_first_rank, world_size=2, device="cpu", cpu_group=object())
+    context = ForwardContext(
+        vllm_config=SimpleNamespace(),
+        omni_diffusion_config=SimpleNamespace(dtype=torch.float32, max_num_batched_tokens=32),
+    )
+    with override_forward_context(context), pytest.raises(RuntimeError, match="receiver buffers exhausted"):
+        pipeline._get_pp_copy_engine(pp_group)
+    assert pipeline._pp_copy_engine is None
 
 
 @pytest.mark.core_model
@@ -611,7 +665,7 @@ def test_isend_irecv_tensor_dict(pp_size: int):
 @pytest.mark.full_model
 @pytest.mark.diffusion
 @pytest.mark.parallel
-@pytest.mark.parametrize("pp_size", [pytest.param(2, marks=_L4_TWO_GPU)])
+@pytest.mark.parametrize("pp_size", [pytest.param(2, marks=_TWO_GPU)])
 def test_isend_irecv_tensor_dict_parity(pp_size: int):
     """Nightly: isend/irecv on real multi-GPU NCCL."""
     _run_isend_irecv(pp_size, device_kind="cuda", init_method=get_file_store_init_method())
@@ -694,8 +748,26 @@ def predict_noise_worker(
     pipeline, positive_kwargs, negative_kwargs = make_pipeline_and_inputs(
         test_config, dtype, device, do_true_cfg=do_true_cfg
     )
+    pipeline.transformer = SimpleNamespace(make_empty_intermediate_tensors=pipeline.make_empty_intermediate_tensors)
+    context = ForwardContext(
+        vllm_config=SimpleNamespace(
+            parallel_config=SimpleNamespace(tensor_parallel_size=1, prefill_context_parallel_size=1)
+        ),
+        omni_diffusion_config=SimpleNamespace(dtype=dtype, max_num_batched_tokens=32),
+    )
 
-    with torch.inference_mode():
+    with torch.inference_mode(), override_forward_context(context):
+        if test_config.get("check_over_limit"):
+            assert negative_kwargs is not None
+            oversized_negative = {"x": negative_kwargs["x"].repeat(17, 1)}
+            with pytest.raises(ValueError, match="34 rows, exceeding max_num_batched_tokens=32"):
+                pipeline.predict_noise_maybe_with_cfg(
+                    do_true_cfg=True,
+                    true_cfg_scale=test_config["cfg_scale"],
+                    positive_kwargs=positive_kwargs,
+                    negative_kwargs=oversized_negative,
+                    cfg_normalize=False,
+                )
         noise_pred = pipeline.predict_noise_maybe_with_cfg(
             do_true_cfg=do_true_cfg,
             true_cfg_scale=test_config["cfg_scale"],
@@ -729,6 +801,7 @@ def _run_predict_noise(
     atol: float,
     device_kind: DeviceKind,
     init_method: str,
+    check_over_limit: bool = False,
 ) -> None:
     test_config = {
         "num_layers": num_layers,
@@ -737,6 +810,7 @@ def _run_predict_noise(
         "cfg_scale": 7.5,
         "model_seed": 42,
         "input_seed": input_seed,
+        "check_over_limit": check_over_limit,
     }
 
     baseline_out = compute_single_gpu_baseline(test_config, dtype, do_true_cfg, device_kind)
@@ -781,7 +855,7 @@ _GPU_PREDICT_NOISE_CASES = [
         100,
         1e-5,
         1e-5,
-        marks=_L4_TWO_GPU,
+        marks=_TWO_GPU,
         id="pp2-no_cfg-float32",
     ),
     pytest.param(
@@ -793,7 +867,7 @@ _GPU_PREDICT_NOISE_CASES = [
         100,
         1e-2,
         1e-2,
-        marks=_L4_TWO_GPU,
+        marks=_TWO_GPU,
         id="pp2-no_cfg-bfloat16",
     ),
     pytest.param(
@@ -805,7 +879,7 @@ _GPU_PREDICT_NOISE_CASES = [
         100,
         1e-2,
         1e-2,
-        marks=_L4_TWO_GPU,
+        marks=_TWO_GPU,
         id="pp2-seq_cfg-bfloat16",
     ),
     pytest.param(
@@ -817,7 +891,7 @@ _GPU_PREDICT_NOISE_CASES = [
         100,
         1e-2,
         1e-2,
-        marks=_L4_FOUR_GPU,
+        marks=_FOUR_GPU,
         id="pp2-cfg2-bfloat16",
     ),
     pytest.param(
@@ -829,7 +903,7 @@ _GPU_PREDICT_NOISE_CASES = [
         100,
         1e-2,
         1e-2,
-        marks=_L4_THREE_GPU,
+        marks=_THREE_GPU,
         id="pp3-no_cfg-bfloat16",
     ),
 ]
@@ -878,6 +952,34 @@ def test_predict_noise_parity(pp_size, cfg_size, do_true_cfg, dtype, num_layers,
         atol=atol,
         device_kind="cuda",
         init_method=get_file_store_init_method(),
+    )
+
+
+@pytest.mark.full_model
+@pytest.mark.diffusion
+@pytest.mark.parallel
+@pytest.mark.parametrize("do_true_cfg", [pytest.param(enabled, marks=_TWO_GPU) for enabled in (False, True)])
+def test_copy_engine_predict_noise_parity(monkeypatch, do_true_cfg):
+    pytest.importorskip("vllm.distributed.pp_transport")
+    from vllm.platforms import current_platform
+
+    if not current_platform.is_cuda() or not current_platform.is_fully_connected(
+        [current_platform.visible_device_id_to_physical_device_id(i) for i in range(2)]
+    ):
+        pytest.skip("CopyEngineTransport requires two NVLink-connected CUDA devices")
+    monkeypatch.setenv("VLLM_PP_TRANSPORT", "copy_engine")
+    _run_predict_noise(
+        pp_size=2,
+        cfg_size=1,
+        do_true_cfg=do_true_cfg,
+        dtype=torch.bfloat16,
+        num_layers=4,
+        input_seed=100,
+        rtol=1e-3,
+        atol=1e-4,
+        device_kind="cuda",
+        init_method=get_file_store_init_method(),
+        check_over_limit=do_true_cfg,
     )
 
 
@@ -1036,8 +1138,8 @@ def test_scheduler_step(pp_size, cfg_size, do_true_cfg, input_seed):
 @pytest.mark.parametrize(
     "pp_size, cfg_size, do_true_cfg, input_seed",
     [
-        pytest.param(2, 1, False, 300, marks=_L4_TWO_GPU, id="pp2-no_cfg"),
-        pytest.param(2, 2, True, 600, marks=_L4_FOUR_GPU, id="pp2-cfg2-true_cfg"),
+        pytest.param(2, 1, False, 300, marks=_TWO_GPU, id="pp2-no_cfg"),
+        pytest.param(2, 2, True, 600, marks=_FOUR_GPU, id="pp2-cfg2-true_cfg"),
     ],
 )
 def test_scheduler_step_parity(pp_size, cfg_size, do_true_cfg, input_seed):

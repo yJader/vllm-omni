@@ -2,14 +2,17 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM-Omni project
 
 import queue
+import threading
 from types import SimpleNamespace
 
 import pytest
 from vllm.distributed.device_communicators.shm_broadcast import MessageQueue
 
-from vllm_omni.diffusion.data import DiffusionParallelConfig, RpcReply
+from vllm_omni.diffusion.data import AsyncDiffusionOutput, AsyncOutputKind, DiffusionParallelConfig
 from vllm_omni.diffusion.executor.multiproc_executor import MultiprocDiffusionExecutor
-from vllm_omni.diffusion.worker.utils import BatchRunnerOutput
+from vllm_omni.diffusion.ipc import _RpcProgress, _WorkerExecutionFailed
+from vllm_omni.diffusion.sched.interface import CachedRequestData, DiffusionSchedulerOutput
+from vllm_omni.diffusion.worker.utils import BaseRunnerOutput, BatchRunnerOutput
 
 pytestmark = [pytest.mark.core_model, pytest.mark.diffusion, pytest.mark.cpu]
 
@@ -50,17 +53,18 @@ class _Queue:
         return None
 
 
-@pytest.mark.parametrize("worker_error", [None, ""])
-def test_step_pp_receives_both_roles_then_control_reply(monkeypatch, worker_error):
+def _scheduled_step() -> DiffusionSchedulerOutput:
+    return DiffusionSchedulerOutput(1, [], CachedRequestData(["q0"]), set(), 1, 0)
+
+
+def test_step_pp_receives_both_events_then_control_reply(monkeypatch):
     writers = [MessageQueue(n_reader=1, n_local_reader=1, max_chunk_bytes=4096, max_chunks=4) for _ in range(4)]
     handles = [writer.export_handle() for writer in writers]
     expected = BatchRunnerOutput.from_list([])
-    roles = {}
 
     def enqueue(message, **kwargs):
-        if isinstance(message, dict) and "reply_roles" in message:
-            roles.update(message["reply_roles"])
-            writers[0].enqueue(RpcReply(rpc_id=roles["entry"], result=None))
+        if isinstance(message, dict) and message.get("method") == "execute_stepwise":
+            writers[0].enqueue(_RpcProgress(message["rpc_id"]))
         elif isinstance(message, dict) and message.get("method") == "synchronize_device":
             writers[0].enqueue(True)
 
@@ -77,29 +81,23 @@ def test_step_pp_receives_both_roles_then_control_reply(monkeypatch, worker_erro
     executor._init_executor()
     pump_threads = executor._result_pump_threads
     try:
-        futures = executor.submit_step(SimpleNamespace(scheduled_request_ids=["q0"]))
-        assert set(roles) == {"entry", "result"}
-        assert futures.pp0_done.result(timeout=2) is None
-        assert not futures.step_done.done()
-        writers[2].enqueue(
-            RpcReply(
-                roles["result"],
-                result=expected if worker_error is None else None,
-                error=worker_error,
-            )
-        )
-        if worker_error is None:
-            assert futures.step_done.result(timeout=2) == expected
-        else:
-            with pytest.raises(RuntimeError):
-                futures.step_done.result(timeout=2)
+        events: queue.Queue[tuple[str, BaseRunnerOutput | None] | Exception] = queue.Queue()
+        executor.register_step_callbacks(lambda batch_id, result: events.put((batch_id, result)), events.put)
+        executor.submit_step("batch", _scheduled_step())
+        assert events.get(timeout=2) == ("batch", None)
+        assert events.empty()
+        assert not executor._rpc_futures["batch"].done()
+        writers[2].enqueue(AsyncDiffusionOutput(AsyncOutputKind.RPC_RESULT, rpc_id="batch", result=expected))
+        assert events.get(timeout=2) == ("batch", expected)
+        assert "batch" not in executor._rpc_futures
         assert executor.collective_rpc("synchronize_device", timeout=2) == [True]
     finally:
         executor.shutdown()
     assert all(not thread.is_alive() for thread in pump_threads)
 
 
-def test_step_pp_shutdown_fails_pending_futures(monkeypatch):
+@pytest.mark.parametrize("late_failure", [False, True])
+def test_step_pp_executor_fails_pending_batches(monkeypatch, late_failure):
     queues = [_Queue(), _Queue()]
 
     broadcast = SimpleNamespace(export_handle=lambda: None, enqueue=lambda *args, **kwargs: None)
@@ -115,31 +113,46 @@ def test_step_pp_shutdown_fails_pending_futures(monkeypatch):
     )
     executor._init_executor()
     try:
-        # Shutdown while step_done is pending must fail both futures cleanly without deadlock.
-        pending = executor.submit_step(SimpleNamespace(scheduled_request_ids=["q1"]))
-        executor.shutdown()
-        with pytest.raises(RuntimeError, match="Executor shut down"):
-            pending.step_done.result(timeout=2)
-        with pytest.raises(RuntimeError, match="Executor shut down"):
-            pending.pp0_done.result(timeout=2)
+        events: queue.Queue[tuple[str, BaseRunnerOutput | None] | Exception] = queue.Queue()
+        fatal = threading.Event()
+        executor.register_failure_callback(fatal.set)
+        executor.register_step_callbacks(lambda batch_id, result: events.put((batch_id, result)), events.put)
+        executor.submit_step("pending", _scheduled_step())
+        if late_failure:
+            executor.submit_step("first", _scheduled_step())
+            result = BatchRunnerOutput.from_list([])
+            queues[0].queue.put(AsyncDiffusionOutput(AsyncOutputKind.RPC_RESULT, rpc_id="first", result=result))
+            assert events.get(timeout=2) == ("first", result)
+            queues[1].queue.put(_WorkerExecutionFailed("first", "nonleader failed"))
+            assert fatal.wait(2)
+            reason = "nonleader failed"
+            # A repeated failure and shutdown must not replace or repeat the cause.
+            executor._fail_worker_execution("pending", "second failure")
+            executor.shutdown()
+        else:
+            executor.shutdown()
+            reason = "Executor shut down"
+        error = events.get(timeout=2)
+        assert isinstance(error, RuntimeError) and str(error) == reason
+        assert events.empty()
+        assert executor.is_dead
     finally:
         if not executor._closed:
             executor.shutdown()
 
 
 def test_execute_step_waits_for_last_stage_reply_in_step_pp(monkeypatch):
-    import threading
-
     writers = [MessageQueue(n_reader=1, n_local_reader=1, max_chunk_bytes=4096, max_chunks=4) for _ in range(2)]
     handles = [writer.export_handle() for writer in writers]
     expected = BatchRunnerOutput.from_list([])
-    roles: dict[str, str] = {}
+    commands: list[dict] = []
     pp0_replied = threading.Event()
 
     def enqueue(message, **kwargs):
-        if isinstance(message, dict) and "reply_roles" in message:
-            roles.update(message["reply_roles"])
-            writers[0].enqueue(RpcReply(rpc_id=roles["entry"], result=None))
+        if isinstance(message, dict) and message.get("method") == "execute_stepwise":
+            commands.append(message)
+            if message["report_progress"]:
+                writers[0].enqueue(_RpcProgress(message["rpc_id"]))
             pp0_replied.set()
 
     broadcast = SimpleNamespace(export_handle=lambda: None, enqueue=enqueue)
@@ -155,10 +168,12 @@ def test_execute_step_waits_for_last_stage_reply_in_step_pp(monkeypatch):
     executor._init_executor()
     result_box: list[object] = []
     error_box: list[BaseException] = []
+    progress: queue.Queue[tuple[str, BaseRunnerOutput | None]] = queue.Queue()
+    executor.register_step_callbacks(lambda batch_id, result: progress.put((batch_id, result)), lambda _: None)
 
     def run_execute_step():
         try:
-            result_box.append(executor.execute_step(SimpleNamespace(scheduled_request_ids=["warmup"])))
+            result_box.append(executor.execute_step(_scheduled_step()))
         except BaseException as exc:  # noqa: BLE001
             error_box.append(exc)
 
@@ -170,19 +185,25 @@ def test_execute_step_waits_for_last_stage_reply_in_step_pp(monkeypatch):
         # PP0 replied, but execute_step must keep waiting for the last stage.
         assert worker.is_alive()
 
-        writers[1].enqueue(RpcReply(rpc_id=roles["result"], result=expected))
+        writers[1].enqueue(
+            AsyncDiffusionOutput(AsyncOutputKind.RPC_RESULT, rpc_id=commands[-1]["rpc_id"], result=expected)
+        )
         worker.join(timeout=2)
         assert not worker.is_alive()
         assert not error_box
         assert result_box == [expected]
 
+        # A trailing warmup reply must not reach the Engine, even after the waiter was cleared.
+        writers[0].enqueue(_RpcProgress(commands[-1]["rpc_id"]))
+        executor.submit_step("engine-step-1", _scheduled_step())
+        assert progress.get(timeout=2) == ("engine-step-1", None)
+
         # Last-stage error must propagate out of execute_step.
-        roles.clear()
         pp0_replied.clear()
         error_worker = threading.Thread(target=run_execute_step, daemon=True)
         error_worker.start()
         assert pp0_replied.wait(2)
-        writers[1].enqueue(RpcReply(rpc_id=roles["result"], error="last stage decode OOM"))
+        writers[1].enqueue(_WorkerExecutionFailed(commands[-1]["rpc_id"], "last stage decode OOM"))
         error_worker.join(timeout=2)
         assert not error_worker.is_alive()
         assert len(error_box) == 1 and "last stage decode OOM" in str(error_box[0])
@@ -214,7 +235,7 @@ def test_execute_step_pp1_uses_sync_collective_rpc(monkeypatch):
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("PP=1 must not call submit_step")),
     )
 
-    assert executor.execute_step(SimpleNamespace(scheduled_request_ids=["q0"])) is expected
+    assert executor.execute_step(_scheduled_step()) is expected
     assert len(rpc_calls) == 1
     assert rpc_calls[0][0] == "execute_stepwise"
     assert rpc_calls[0][1]["unique_reply_rank"] == 0
@@ -227,17 +248,16 @@ def test_stage_leader_emits_once_for_dp_rank_zero(monkeypatch, tp, sp, cfg, dp, 
     import vllm.distributed.parallel_state as vllm_parallel_state
 
     import vllm_omni.diffusion.distributed.parallel_state as parallel_state
-    from vllm_omni.diffusion.worker.diffusion_worker import WorkerProc
+    from vllm_omni.diffusion.worker.diffusion_worker import _is_stage_leader
 
     monkeypatch.setattr(vllm_parallel_state, "get_tensor_model_parallel_rank", lambda: tp)
     monkeypatch.setattr(parallel_state, "get_sequence_parallel_rank", lambda: sp)
     monkeypatch.setattr(parallel_state, "get_classifier_free_guidance_rank", lambda: cfg)
     monkeypatch.setattr(parallel_state, "get_data_parallel_rank", lambda: dp)
-    worker = WorkerProc.__new__(WorkerProc)
-    assert worker._is_stage_leader() is expected
+    assert _is_stage_leader() is expected
 
 
-def test_last_stage_role_reply_retains_local_runner_result(monkeypatch):
+def test_last_stage_event_retains_local_runner_result(monkeypatch):
     import vllm.distributed.parallel_state as vllm_parallel_state
 
     import vllm_omni.diffusion.distributed.parallel_state as parallel_state
@@ -255,17 +275,20 @@ def test_last_stage_role_reply_retains_local_runner_result(monkeypatch):
     worker._async_output_queue = None
     worker.result_mq = object()
     worker.worker = SimpleNamespace(execute_method=lambda *args, **kwargs: result)
-    replies: list[RpcReply] = []
+    replies: list[AsyncDiffusionOutput] = []
     worker._enqueue_result = replies.append
 
-    worker._execute_role_rpc(
+    worker._execute_rpc(
         {
             "method": "execute_stepwise",
-            "exec_all_ranks": True,
-            "reply_roles": {"entry": "e", "result": "r"},
+            "args": (_scheduled_step(),),
+            "step_pp": True,
+            "report_progress": False,
+            "rpc_id": "batch",
         }
     )
 
     assert len(replies) == 1
-    assert replies[0].rpc_id == "r"
+    assert replies[0].rpc_id == "batch"
+    assert replies[0].kind == AsyncOutputKind.RPC_RESULT
     assert replies[0].result is result

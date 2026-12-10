@@ -22,6 +22,13 @@ EMPTY_HANDLE: tuple[int, int, int, list[int]] = (*HANDLE[:3], [])
 PTR = HANDLE[2]
 
 
+def _unmap(allocator, handle):
+    unmap = getattr(cumem_module, "unmap_and_release", None)
+    if unmap is None:
+        unmap = allocator._unmap_and_release
+    unmap(handle)
+
+
 @pytest.fixture(params=[pytest.param(False, id="cuda"), pytest.param(True, id="rocm")])
 def allocator(request, monkeypatch):
     allocator = CuMemAllocator.__new__(CuMemAllocator)
@@ -39,7 +46,7 @@ def test_swept_block_is_releasable_when_torch_frees_it(allocator):
     allocator, is_rocm = allocator
     allocator.pointer_to_data[PTR] = AllocationData(HANDLE, "weights")
     # use_memory_pool() exit sweep: untrack, then unmap the idle segment.
-    cumem_module.unmap_and_release(allocator._python_free_callback(PTR))
+    _unmap(allocator, allocator._python_free_callback(PTR))
     assert PTR not in allocator.pointer_to_data
 
     # The MemPool still caches the block and frees it again on release.
@@ -64,7 +71,7 @@ def test_asleep_block_is_releasable_on_free(allocator):
 def test_sleep_unmap_of_tracked_block_is_not_recorded_as_swept(allocator):
     allocator, _ = allocator
     allocator.pointer_to_data[PTR] = AllocationData(HANDLE, "weights")
-    cumem_module.unmap_and_release(HANDLE)
+    _unmap(allocator, HANDLE)
 
     assert not allocator.__dict__.get("_omni_swept_handles")
 
@@ -107,7 +114,10 @@ def test_shutdown_retirement_keeps_failed_unmap_tracked(allocator, monkeypatch):
     def fail_unmap(*_handle):
         raise RuntimeError("unmap failed")
 
-    monkeypatch.setattr(cumem_module, "unmap_and_release", fail_unmap)
+    if hasattr(cumem_module, "unmap_and_release"):
+        monkeypatch.setattr(cumem_module, "unmap_and_release", fail_unmap)
+    else:
+        monkeypatch.setattr(allocator, "_unmap_and_release", fail_unmap)
 
     with pytest.raises(RuntimeError, match="unmap failed"):
         omni_patch.release_cumem_allocations_for_shutdown(allocator)

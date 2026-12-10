@@ -36,7 +36,8 @@ class DiffusionStagePayloadMixin(OmniConnectorModelRunnerMixin):
 
     @property
     def _target_device(self) -> torch.device | None:
-        raise NotImplementedError
+        """Device for received stage payloads; the host runner overrides this."""
+        return None
 
     def _stage_payload_broadcast_groups(self) -> tuple[Any, ...]:
         from vllm_omni.diffusion.distributed.parallel_state import get_fs_group, get_hsdp_replicate_group

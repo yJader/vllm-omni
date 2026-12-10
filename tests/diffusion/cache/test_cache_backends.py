@@ -29,7 +29,7 @@ from vllm_omni.diffusion.cache.selector import get_cache_backend
 from vllm_omni.diffusion.cache.teacache import TeaCacheBackend
 from vllm_omni.diffusion.cache.teacache.backend import enable_ming_image_teacache
 from vllm_omni.diffusion.cache.teacache.config import _MODEL_COEFFICIENTS
-from vllm_omni.diffusion.data import DiffusionCacheConfig
+from vllm_omni.diffusion.data import DiffusionCacheConfig, DiffusionParallelConfig
 
 pytestmark = [pytest.mark.core_model, pytest.mark.cpu]
 
@@ -463,6 +463,7 @@ class TestTeaCacheBackend:
         mock_pipeline.__class__.__name__ = "QwenImagePipeline"
         mock_transformer = Mock()
         mock_transformer.__class__.__name__ = "QwenImageTransformer2DModel"
+        mock_transformer.parallel_config = DiffusionParallelConfig()
         mock_pipeline.transformer = mock_transformer
 
         config = DiffusionCacheConfig(rel_l1_thresh=0.3)
@@ -479,6 +480,7 @@ class TestTeaCacheBackend:
         pipeline.__class__.__name__ = "QwenImagePipeline"
         pipeline.transformer = Mock()
         pipeline.transformer.__class__.__name__ = "QwenImageTransformer2DModel"
+        pipeline.transformer.parallel_config = DiffusionParallelConfig()
 
         TeaCacheBackend(DiffusionCacheConfig()).enable(pipeline)
         assert mock_apply_hook.call_args.args[1].rel_l1_thresh == 0.2
@@ -569,6 +571,7 @@ class TestTeaCacheBackend:
         mock_pipeline.__class__.__name__ = "QwenImagePipeline"
         mock_transformer = Mock()
         mock_transformer.__class__.__name__ = "QwenImageTransformer2DModel"
+        mock_transformer.parallel_config = DiffusionParallelConfig()
         mock_pipeline.transformer = mock_transformer
 
         config = DiffusionCacheConfig(rel_l1_thresh=0.3, coefficients=[1.0, 0.5, 0.2, 0.1, 0.05])
@@ -585,6 +588,7 @@ class TestTeaCacheBackend:
         mock_pipeline.__class__.__name__ = "QwenImagePipeline"
         mock_transformer = Mock()
         mock_transformer.__class__.__name__ = "QwenImageTransformer2DModel"
+        mock_transformer.parallel_config = DiffusionParallelConfig()
         mock_pipeline.transformer = mock_transformer
 
         # Mock hook registry

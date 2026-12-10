@@ -235,6 +235,12 @@ class TeaCacheBackend(CacheBackend):
             transformer = pipeline.transformer
             transformer_type = transformer.__class__.__name__
 
+            if (
+                transformer_type == "QwenImageTransformer2DModel"
+                and getattr(getattr(transformer, "parallel_config", None), "pipeline_parallel_size", 1) > 1
+            ):
+                raise ValueError("Qwen-Image TeaCache requires pipeline_parallel_size=1")
+
             # Create TeaCacheConfig from DiffusionCacheConfig with transformer_type
             # Access parameters via attribute access: config.rel_l1_thresh
             try:

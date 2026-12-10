@@ -24,6 +24,7 @@ def test_taomate_keeps_separate_scheduler_updates(monkeypatch):
     assert MiniMaxH3Pipeline.denoise_step_updates_state is True
     assert TaoMateH3Pipeline.denoise_step_updates_state is False
     pipeline = object.__new__(TaoMateH3Pipeline)
+    torch.nn.Module.__init__(pipeline)
     pipeline.calls = []
     for name in ("prepare_encode", "denoise_step", "step_scheduler", "post_decode"):
         monkeypatch.setattr(pipeline, name, getattr(_LegacyPipeline, name).__get__(pipeline))
@@ -52,6 +53,7 @@ def test_taomate_keeps_separate_scheduler_updates(monkeypatch):
     runner._step_execution_batch = lambda states: runner_module.DiffusionModelRunner._step_execution_batch(
         runner, states
     )
+    runner._remove_paged_kv_requests = runner_module.DiffusionModelRunner._remove_paged_kv_requests.__get__(runner)
     output = runner_module.DiffusionModelRunner._execute_stepwise_core(
         runner, SimpleNamespace(), record_output_peak_memory=False
     )
@@ -118,6 +120,7 @@ def test_runner_dispatch_advances_once_and_decodes(monkeypatch, sampler_owned):
         ),
         vllm_config=None,
         state_cache={s.request_id: s for s in states},
+        _execution_summary_enabled=lambda: False,
         _update_states=lambda _: (states, []),
         _prepare_batch_inputs=lambda *_: (states, SimpleNamespace(states=states), []),
         _prepare_output_for_transport=lambda output, _: output,
@@ -129,6 +132,7 @@ def test_runner_dispatch_advances_once_and_decodes(monkeypatch, sampler_owned):
     runner._step_execution_batch = lambda states: runner_module.DiffusionModelRunner._step_execution_batch(
         runner, states
     )
+    runner._remove_paged_kv_requests = runner_module.DiffusionModelRunner._remove_paged_kv_requests.__get__(runner)
     output = runner_module.DiffusionModelRunner._execute_stepwise_core(
         runner, SimpleNamespace(), record_output_peak_memory=False
     )
