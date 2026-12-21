@@ -1,0 +1,450 @@
+[
+  {
+    "request_id": "c8-r0-q0",
+    "seed": 42,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359572281868225,
+    "completed_ns": 359594248518915,
+    "image_ready_ns": 359594248083529,
+    "backend_received_ns": 359572282178691,
+    "latency_ms": 21966.65069,
+    "outstanding_after_submit": [
+      1
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q1",
+    "seed": 43,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "512x512-s20",
+    "width": 512,
+    "height": 512,
+    "steps": 20,
+    "submitted_ns": 359572281931026,
+    "completed_ns": 359587643996278,
+    "image_ready_ns": 359587643618869,
+    "backend_received_ns": 359572282958290,
+    "latency_ms": 15362.065252,
+    "outstanding_after_submit": [
+      2
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        512,
+        512,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q2",
+    "seed": 44,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "768x768-s20",
+    "width": 768,
+    "height": 768,
+    "steps": 20,
+    "submitted_ns": 359572281983344,
+    "completed_ns": 359589500983850,
+    "image_ready_ns": 359589500550652,
+    "backend_received_ns": 359572283496416,
+    "latency_ms": 17219.000506,
+    "outstanding_after_submit": [
+      3
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        768,
+        768,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q3",
+    "seed": 45,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "768x768-s20",
+    "width": 768,
+    "height": 768,
+    "steps": 20,
+    "submitted_ns": 359572282017688,
+    "completed_ns": 359610978429005,
+    "image_ready_ns": 359610977994447,
+    "backend_received_ns": 359572283688998,
+    "latency_ms": 38696.411317,
+    "outstanding_after_submit": [
+      4
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        768,
+        768,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q4",
+    "seed": 46,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359572282212051,
+    "completed_ns": 359622293794085,
+    "image_ready_ns": 359622293383383,
+    "backend_received_ns": 359572283918945,
+    "latency_ms": 50011.582034,
+    "outstanding_after_submit": [
+      5
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q5",
+    "seed": 47,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359572282252482,
+    "completed_ns": 359622790988575,
+    "image_ready_ns": 359622790472750,
+    "backend_received_ns": 359572284265126,
+    "latency_ms": 50508.736093,
+    "outstanding_after_submit": [
+      6
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q6",
+    "seed": 48,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1536x1536-s35",
+    "width": 1536,
+    "height": 1536,
+    "steps": 35,
+    "submitted_ns": 359572282276184,
+    "completed_ns": 359681575184145,
+    "image_ready_ns": 359681574549278,
+    "backend_received_ns": 359572284688367,
+    "latency_ms": 109292.907961,
+    "outstanding_after_submit": [
+      7
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1536,
+        1536,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q7",
+    "seed": 49,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "512x512-s20",
+    "width": 512,
+    "height": 512,
+    "steps": 20,
+    "submitted_ns": 359572282303509,
+    "completed_ns": 359654911883927,
+    "image_ready_ns": 359654911504663,
+    "backend_received_ns": 359572284884119,
+    "latency_ms": 82629.580418,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        512,
+        512,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q8",
+    "seed": 50,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359587644027863,
+    "completed_ns": 359670107367340,
+    "image_ready_ns": 359670106939517,
+    "backend_received_ns": 359587644317006,
+    "latency_ms": 82463.339477,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q9",
+    "seed": 51,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "512x512-s20",
+    "width": 512,
+    "height": 512,
+    "steps": 20,
+    "submitted_ns": 359589501016196,
+    "completed_ns": 359660881962584,
+    "image_ready_ns": 359660881544193,
+    "backend_received_ns": 359589501326642,
+    "latency_ms": 71380.946388,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        512,
+        512,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q10",
+    "seed": 52,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "768x768-s20",
+    "width": 768,
+    "height": 768,
+    "steps": 20,
+    "submitted_ns": 359594248558855,
+    "completed_ns": 359690099647044,
+    "image_ready_ns": 359690099211566,
+    "backend_received_ns": 359594248887280,
+    "latency_ms": 95851.088189,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        768,
+        768,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q11",
+    "seed": 53,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359610978462122,
+    "completed_ns": 359699909148371,
+    "image_ready_ns": 359699908629358,
+    "backend_received_ns": 359610978768177,
+    "latency_ms": 88930.686249,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q12",
+    "seed": 54,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "512x512-s20",
+    "width": 512,
+    "height": 512,
+    "steps": 20,
+    "submitted_ns": 359622293829906,
+    "completed_ns": 359696031971577,
+    "image_ready_ns": 359696031445700,
+    "backend_received_ns": 359622294150206,
+    "latency_ms": 73738.141671,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        512,
+        512,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q13",
+    "seed": 55,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "768x768-s20",
+    "width": 768,
+    "height": 768,
+    "steps": 20,
+    "submitted_ns": 359622791026568,
+    "completed_ns": 359704327011355,
+    "image_ready_ns": 359704326519451,
+    "backend_received_ns": 359622791506419,
+    "latency_ms": 81535.984787,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        768,
+        768,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q14",
+    "seed": 56,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359654911907908,
+    "completed_ns": 359719079848455,
+    "image_ready_ns": 359719079329937,
+    "backend_received_ns": 359654912183885,
+    "latency_ms": 64167.940547,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  },
+  {
+    "request_id": "c8-r0-q15",
+    "seed": 57,
+    "replica": 0,
+    "concurrency": 8,
+    "round": 0,
+    "profile": "1024x1024-s25",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "submitted_ns": 359660881993460,
+    "completed_ns": 359721541947080,
+    "image_ready_ns": 359721541458588,
+    "backend_received_ns": 359660882301243,
+    "latency_ms": 60659.95362,
+    "outstanding_after_submit": [
+      8
+    ],
+    "validation": {
+      "finite": true,
+      "shape": [
+        1024,
+        1024,
+        3
+      ],
+      "dtype": "uint8"
+    }
+  }
+]

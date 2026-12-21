@@ -1,0 +1,622 @@
+{
+  "abort": {
+    "scenario": "abort",
+    "status": "passed",
+    "worker_pids": [
+      170511,
+      170512
+    ],
+    "batches": [
+      [
+        "a",
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "b"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ],
+      [
+        "after-abort"
+      ]
+    ],
+    "terminal_observations": {
+      "warmup": {
+        "monotonic": 358532.870572666,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "a": {
+        "monotonic": 358533.567509645,
+        "error": null,
+        "finished": true,
+        "aborted": true,
+        "has_output": false
+      },
+      "b": {
+        "monotonic": 358535.221433552,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "after-abort": {
+        "monotonic": 358537.149046162,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      }
+    },
+    "outputs": [
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": true,
+        "error": null
+      },
+      {
+        "has_output": true,
+        "finished": true,
+        "aborted": false,
+        "error": null
+      }
+    ],
+    "before_final_close": {
+      "label": "before_final_close",
+      "monotonic": 358537.14997412,
+      "workers_alive": [
+        170511,
+        170512
+      ],
+      "exitcodes": [
+        null,
+        null
+      ],
+      "pumps_alive": [
+        "DiffusionResultPump-0",
+        "DiffusionResultPump-1"
+      ],
+      "engine_thread_alive": true,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete_events": [
+      {
+        "label": "shutdown_complete_assignment",
+        "monotonic": 358541.437813545,
+        "workers_alive": [],
+        "exitcodes": [
+          0,
+          0
+        ],
+        "pumps_alive": [],
+        "engine_thread_alive": false,
+        "output_streams": 0,
+        "unclaimed_outputs": 0
+      }
+    ],
+    "after_close": {
+      "label": "after_close",
+      "monotonic": 358541.439330106,
+      "workers_alive": [],
+      "exitcodes": [
+        0,
+        0
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete": true,
+    "worker_exit_codes": [
+      0,
+      0
+    ],
+    "workers_alive": [],
+    "pumps_alive": [],
+    "engine_thread_alive": false,
+    "output_streams": 0,
+    "unclaimed_outputs": 0
+  },
+  "pause": {
+    "scenario": "pause",
+    "status": "passed",
+    "worker_pids": [
+      172844,
+      172845
+    ],
+    "batches": [
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ],
+      [
+        "a",
+        "b"
+      ]
+    ],
+    "terminal_observations": {
+      "warmup": {
+        "monotonic": 358596.22231778,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "a": {
+        "monotonic": 358599.460260582,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "b": {
+        "monotonic": 358599.461120824,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      }
+    },
+    "batches_at_pause": 1,
+    "outputs": [
+      {
+        "has_output": true,
+        "finished": true,
+        "aborted": false,
+        "error": null
+      },
+      {
+        "has_output": true,
+        "finished": true,
+        "aborted": false,
+        "error": null
+      }
+    ],
+    "before_final_close": {
+      "label": "before_final_close",
+      "monotonic": 358599.461821409,
+      "workers_alive": [
+        172844,
+        172845
+      ],
+      "exitcodes": [
+        null,
+        null
+      ],
+      "pumps_alive": [
+        "DiffusionResultPump-0",
+        "DiffusionResultPump-1"
+      ],
+      "engine_thread_alive": true,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete_events": [
+      {
+        "label": "shutdown_complete_assignment",
+        "monotonic": 358603.230105234,
+        "workers_alive": [],
+        "exitcodes": [
+          0,
+          0
+        ],
+        "pumps_alive": [],
+        "engine_thread_alive": false,
+        "output_streams": 0,
+        "unclaimed_outputs": 0
+      }
+    ],
+    "after_close": {
+      "label": "after_close",
+      "monotonic": 358603.231620227,
+      "workers_alive": [],
+      "exitcodes": [
+        0,
+        0
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete": true,
+    "worker_exit_codes": [
+      0,
+      0
+    ],
+    "workers_alive": [],
+    "pumps_alive": [],
+    "engine_thread_alive": false,
+    "output_streams": 0,
+    "unclaimed_outputs": 0
+  },
+  "close": {
+    "scenario": "close",
+    "status": "passed",
+    "worker_pids": [
+      168209,
+      168210
+    ],
+    "batches": [
+      [
+        "a",
+        "b"
+      ]
+    ],
+    "terminal_observations": {
+      "warmup": {
+        "monotonic": 358475.070576034,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "a": {
+        "monotonic": 358475.287782084,
+        "error": "DiffusionEngine is closed.",
+        "finished": true,
+        "aborted": false,
+        "has_output": false
+      },
+      "b": {
+        "monotonic": 358475.288753062,
+        "error": "DiffusionEngine is closed.",
+        "finished": true,
+        "aborted": false,
+        "has_output": false
+      }
+    },
+    "shutdown_complete_events": [
+      {
+        "label": "shutdown_complete_assignment",
+        "monotonic": 358479.341316885,
+        "workers_alive": [],
+        "exitcodes": [
+          0,
+          0
+        ],
+        "pumps_alive": [],
+        "engine_thread_alive": false,
+        "output_streams": 0,
+        "unclaimed_outputs": 0
+      }
+    ],
+    "close_seconds": 4.0558087060344405,
+    "outputs": [
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": false,
+        "error": "DiffusionEngine is closed."
+      },
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": false,
+        "error": "DiffusionEngine is closed."
+      }
+    ],
+    "before_final_close": {
+      "label": "before_final_close",
+      "monotonic": 358479.342869828,
+      "workers_alive": [],
+      "exitcodes": [
+        0,
+        0
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "after_close": {
+      "label": "after_close",
+      "monotonic": 358479.344111698,
+      "workers_alive": [],
+      "exitcodes": [
+        0,
+        0
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete": true,
+    "worker_exit_codes": [
+      0,
+      0
+    ],
+    "workers_alive": [],
+    "pumps_alive": [],
+    "engine_thread_alive": false,
+    "output_streams": 0,
+    "unclaimed_outputs": 0
+  },
+  "worker_loss_sigkill": {
+    "scenario": "worker-loss",
+    "status": "passed",
+    "worker_pids": [
+      177617,
+      177618
+    ],
+    "batches": [
+      [
+        "a",
+        "b"
+      ]
+    ],
+    "terminal_observations": {
+      "warmup": {
+        "monotonic": 358825.89341482,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "a": {
+        "monotonic": 358826.761399014,
+        "error": "[/__w/pytorch/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:561] Connection closed by peer [127.0.1.1]:37806. This is typically caused by a remote worker crashing. Check the logs of the remote worker before reporting an error. GLHF! 🏖️",
+        "finished": true,
+        "aborted": false,
+        "has_output": false
+      },
+      "b": {
+        "monotonic": 358826.762354006,
+        "error": "[/__w/pytorch/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:561] Connection closed by peer [127.0.1.1]:37806. This is typically caused by a remote worker crashing. Check the logs of the remote worker before reporting an error. GLHF! 🏖️",
+        "finished": true,
+        "aborted": false,
+        "has_output": false
+      }
+    },
+    "injection_monotonic": 358826.110208671,
+    "injection_signal": "SIGKILL",
+    "outputs": [
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": false,
+        "error": "[/__w/pytorch/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:561] Connection closed by peer [127.0.1.1]:37806. This is typically caused by a remote worker crashing. Check the logs of the remote worker before reporting an error. GLHF! 🏖️"
+      },
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": false,
+        "error": "[/__w/pytorch/pytorch/third_party/gloo/gloo/transport/tcp/pair.cc:561] Connection closed by peer [127.0.1.1]:37806. This is typically caused by a remote worker crashing. Check the logs of the remote worker before reporting an error. GLHF! 🏖️"
+      }
+    ],
+    "shutdown_complete_events": [
+      {
+        "label": "shutdown_complete_assignment",
+        "monotonic": 358830.306433988,
+        "thread": "Thread-1 (_busy_loop)",
+        "cleaner_lock_held": null,
+        "workers_alive": [],
+        "exitcodes": [
+          0,
+          -9
+        ],
+        "pumps_alive": [],
+        "engine_thread_alive": true,
+        "output_streams": 0,
+        "unclaimed_outputs": 0
+      }
+    ],
+    "before_final_close": {
+      "label": "before_final_close",
+      "monotonic": 358830.306852931,
+      "thread": "MainThread",
+      "cleaner_lock_held": null,
+      "workers_alive": [],
+      "exitcodes": [
+        0,
+        -9
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": true,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "after_close": {
+      "label": "after_close",
+      "monotonic": 358830.309194249,
+      "thread": "MainThread",
+      "cleaner_lock_held": null,
+      "workers_alive": [],
+      "exitcodes": [
+        0,
+        -9
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete": true,
+    "worker_exit_codes": [
+      0,
+      -9
+    ],
+    "workers_alive": [],
+    "pumps_alive": [],
+    "engine_thread_alive": false,
+    "output_streams": 0,
+    "unclaimed_outputs": 0
+  },
+  "worker_loss_sigterm": {
+    "scenario": "worker-loss",
+    "status": "passed",
+    "worker_pids": [
+      180042,
+      180043
+    ],
+    "batches": [
+      [
+        "a",
+        "b"
+      ]
+    ],
+    "terminal_observations": {
+      "warmup": {
+        "monotonic": 358882.930287039,
+        "error": null,
+        "finished": true,
+        "aborted": false,
+        "has_output": true
+      },
+      "a": {
+        "monotonic": 358905.97968763,
+        "error": "Executor shut down",
+        "finished": true,
+        "aborted": false,
+        "has_output": false
+      },
+      "b": {
+        "monotonic": 358905.98109173,
+        "error": "Executor shut down",
+        "finished": true,
+        "aborted": false,
+        "has_output": false
+      }
+    },
+    "injection_monotonic": 358883.146361206,
+    "injection_signal": "SIGTERM",
+    "shutdown_complete_events": [
+      {
+        "label": "shutdown_complete_assignment",
+        "monotonic": 358905.979166612,
+        "thread": "Thread-1 (_busy_loop)",
+        "cleaner_lock_held": null,
+        "workers_alive": [],
+        "exitcodes": [
+          -9,
+          143
+        ],
+        "pumps_alive": [],
+        "engine_thread_alive": true,
+        "output_streams": 2,
+        "unclaimed_outputs": 0
+      }
+    ],
+    "outputs": [
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": false,
+        "error": "Executor shut down"
+      },
+      {
+        "has_output": false,
+        "finished": true,
+        "aborted": false,
+        "error": "Executor shut down"
+      }
+    ],
+    "before_final_close": {
+      "label": "before_final_close",
+      "monotonic": 358905.982047336,
+      "thread": "MainThread",
+      "cleaner_lock_held": null,
+      "workers_alive": [],
+      "exitcodes": [
+        -9,
+        143
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "after_close": {
+      "label": "after_close",
+      "monotonic": 358905.983572575,
+      "thread": "MainThread",
+      "cleaner_lock_held": null,
+      "workers_alive": [],
+      "exitcodes": [
+        -9,
+        143
+      ],
+      "pumps_alive": [],
+      "engine_thread_alive": false,
+      "output_streams": 0,
+      "unclaimed_outputs": 0
+    },
+    "shutdown_complete": true,
+    "worker_exit_codes": [
+      -9,
+      143
+    ],
+    "workers_alive": [],
+    "pumps_alive": [],
+    "engine_thread_alive": false,
+    "output_streams": 0,
+    "unclaimed_outputs": 0
+  }
+}

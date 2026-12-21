@@ -1,0 +1,73 @@
+{
+  "phase": "measure-0",
+  "requests": 32,
+  "batches": 32,
+  "wall_seconds": 176.897503241,
+  "throughput_rps": 0.18089571313171182,
+  "latency_ms": {
+    "p50": 11035.2553725,
+    "p95": 11060.029170499998
+  },
+  "rank_resources": [
+    {
+      "rank": 0,
+      "sp": 1,
+      "ep": 1,
+      "device": 0,
+      "allocated_bytes": 45307057664,
+      "reserved_bytes": 48809115648,
+      "peak_allocated_bytes": 47475581440,
+      "peak_reserved_bytes": 48809115648,
+      "free_bytes": 15147159552,
+      "total_bytes": 65452113920,
+      "forward_batches": {
+        "1": 640
+      }
+    },
+    {
+      "rank": 1,
+      "sp": 1,
+      "ep": 1,
+      "device": 1,
+      "allocated_bytes": 45307057664,
+      "reserved_bytes": 48809115648,
+      "peak_allocated_bytes": 47475581440,
+      "peak_reserved_bytes": 48809115648,
+      "free_bytes": 15146827776,
+      "total_bytes": 65452113920,
+      "forward_batches": {
+        "1": 640
+      }
+    },
+    {
+      "rank": 2,
+      "sp": 1,
+      "ep": 1,
+      "device": 2,
+      "allocated_bytes": 44761806336,
+      "reserved_bytes": 58554580992,
+      "peak_allocated_bytes": 53415920640,
+      "peak_reserved_bytes": 58554580992,
+      "free_bytes": 5706559488,
+      "total_bytes": 65452113920,
+      "forward_batches": {
+        "1": 640
+      }
+    },
+    {
+      "rank": 3,
+      "sp": 1,
+      "ep": 1,
+      "device": 3,
+      "allocated_bytes": 44761806336,
+      "reserved_bytes": 58533609472,
+      "peak_allocated_bytes": 53415920640,
+      "peak_reserved_bytes": 58533609472,
+      "free_bytes": 5733679104,
+      "total_bytes": 65452113920,
+      "forward_batches": {
+        "1": 640
+      }
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+[
+  {
+    "batch": 0,
+    "submitted_ns": 3412353936071049,
+    "completed_ns": 3412361332450302,
+    "requests": 1,
+    "image_seeds": [
+      42
+    ],
+    "latency_ms": 7396.379253
+  },
+  {
+    "batch": 1,
+    "submitted_ns": 3412361920204977,
+    "completed_ns": 3412369908384469,
+    "requests": 1,
+    "image_seeds": [
+      43
+    ],
+    "latency_ms": 7988.179492
+  },
+  {
+    "batch": 2,
+    "submitted_ns": 3412370024561460,
+    "completed_ns": 3412377907664439,
+    "requests": 1,
+    "image_seeds": [
+      44
+    ],
+    "latency_ms": 7883.102979
+  },
+  {
+    "batch": 3,
+    "submitted_ns": 3412377910256787,
+    "completed_ns": 3412386074723528,
+    "requests": 1,
+    "image_seeds": [
+      45
+    ],
+    "latency_ms": 8164.466741
+  },
+  {
+    "batch": 4,
+    "submitted_ns": 3412386075587851,
+    "completed_ns": 3412394281360901,
+    "requests": 1,
+    "image_seeds": [
+      46
+    ],
+    "latency_ms": 8205.77305
+  },
+  {
+    "batch": 5,
+    "submitted_ns": 3412394282172542,
+    "completed_ns": 3412401880201742,
+    "requests": 1,
+    "image_seeds": [
+      47
+    ],
+    "latency_ms": 7598.0292
+  },
+  {
+    "batch": 6,
+    "submitted_ns": 3412401997247826,
+    "completed_ns": 3412410145059014,
+    "requests": 1,
+    "image_seeds": [
+      48
+    ],
+    "latency_ms": 8147.811188
+  },
+  {
+    "batch": 7,
+    "submitted_ns": 3412410146010249,
+    "completed_ns": 3412417926054778,
+    "requests": 1,
+    "image_seeds": [
+      49
+    ],
+    "latency_ms": 7780.044529
+  },
+  {
+    "batch": 8,
+    "submitted_ns": 3412418080051989,
+    "completed_ns": 3412425836377175,
+    "requests": 1,
+    "image_seeds": [
+      50
+    ],
+    "latency_ms": 7756.325186
+  },
+  {
+    "batch": 9,
+    "submitted_ns": 3412425994290819,
+    "completed_ns": 3412433892315672,
+    "requests": 1,
+    "image_seeds": [
+      51
+    ],
+    "latency_ms": 7898.024853
+  },
+  {
+    "batch": 10,
+    "submitted_ns": 3412434047607816,
+    "completed_ns": 3412442048322754,
+    "requests": 1,
+    "image_seeds": [
+      52
+    ],
+    "latency_ms": 8000.714938
+  },
+  {
+    "batch": 11,
+    "submitted_ns": 3412442169426734,
+    "completed_ns": 3412450298204742,
+    "requests": 1,
+    "image_seeds": [
+      53
+    ],
+    "latency_ms": 8128.778008
+  },
+  {
+    "batch": 12,
+    "submitted_ns": 3412450299041874,
+    "completed_ns": 3412458143669262,
+    "requests": 1,
+    "image_seeds": [
+      54
+    ],
+    "latency_ms": 7844.627388
+  },
+  {
+    "batch": 13,
+    "submitted_ns": 3412458438032806,
+    "completed_ns": 3412466156350556,
+    "requests": 1,
+    "image_seeds": [
+      55
+    ],
+    "latency_ms": 7718.31775
+  },
+  {
+    "batch": 14,
+    "submitted_ns": 3412466237841139,
+    "completed_ns": 3412474304431082,
+    "requests": 1,
+    "image_seeds": [
+      56
+    ],
+    "latency_ms": 8066.589943
+  },
+  {
+    "batch": 15,
+    "submitted_ns": 3412474403392522,
+    "completed_ns": 3412481856216299,
+    "requests": 1,
+    "image_seeds": [
+      57
+    ],
+    "latency_ms": 7452.823777
+  }
+]

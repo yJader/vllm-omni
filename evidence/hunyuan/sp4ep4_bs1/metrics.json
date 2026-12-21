@@ -1,0 +1,71 @@
+{
+  "summary": {
+    "requests": 32,
+    "throughput_rps": 0.12566616272925707,
+    "latency_p50_ms": 7863.8651835,
+    "latency_p95_ms": 8166.758292199999,
+    "peak_allocated_bytes": 58725233664,
+    "peak_reserved_bytes": 61639491584
+  },
+  "params": {
+    "model": "HunyuanImage-3.0-Instruct",
+    "model_revision": "2ec2c78bee7d4b94157341fba86c4c2c7b1858b2",
+    "workload": "without_kv/hunyuan_image3",
+    "resolution": 1024,
+    "steps": 20,
+    "dtype": "bfloat16",
+    "diffusion_attention_backend": "TORCH_SDPA",
+    "vae_bs": 1,
+    "contract_revision": "hunyuan-rebase-fixed-microbatches-1",
+    "rounds": 2,
+    "topology": "sp4-ep4",
+    "bs": 1,
+    "product": "baseline",
+    "product_commit": "9b753874d73fb40204418a457d22d802b731d19f",
+    "role": "baseline",
+    "batches_per_round": 16,
+    "output_type": "pil",
+    "timing_endpoint": "submission_to_pil_ready",
+    "latency_unit": "batch",
+    "torch": "2.10.0+cpu",
+    "torch-npu": "2.10.0.post7",
+    "vllm": "0.34.0+empty",
+    "diffusers": "0.42.0",
+    "transformers": "5.19.0"
+  },
+  "metric_metadata": {
+    "requests": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready"
+    },
+    "throughput_rps": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready",
+      "unit": "requests/s"
+    },
+    "latency_p50_ms": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready",
+      "unit": "ms",
+      "latency_unit": "batch"
+    },
+    "latency_p95_ms": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready",
+      "unit": "ms",
+      "latency_unit": "batch"
+    },
+    "peak_allocated_bytes": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready"
+    },
+    "peak_reserved_bytes": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready"
+    }
+  },
+  "kind": "performance",
+  "throughput_unit": "requests",
+  "previews": {},
+  "gaps": []
+}

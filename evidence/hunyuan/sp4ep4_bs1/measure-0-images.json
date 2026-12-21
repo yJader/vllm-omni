@@ -1,0 +1,146 @@
+[
+  {
+    "index": 0,
+    "sha256": "3a5770be76abe1a902079836d7564095768acad854fcdd56f3053d6cfc738894",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 1,
+    "sha256": "1de40d1e4457d1950c4eebe86eb851d406a503d9fc0e05ad16a7dd18a8ff36e4",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 2,
+    "sha256": "3f68580c97134a89fb08978af00d10d336e06cb3502d0730531dc209042a96e7",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 3,
+    "sha256": "494deafe51b3b771eafee895d88de35f9b056072099ec1f97f28b1cd83e75024",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 4,
+    "sha256": "cb5c6aa300109b42df257708434035e5c1e48f7277dbfa59e40660a6d705909b",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 5,
+    "sha256": "9e231bad12fac2af8966aa4e005d8d4b09b0d4fdba1cba40d498de3e237f308d",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 6,
+    "sha256": "8bb1cdb97063f745d018cec33a7c0a8d1643a9cf4f9d9800f19ed95b03d73463",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 7,
+    "sha256": "d46b1a4ef97fc7e4c065f31c68cc217ce90da09adacd413f307dd6f285d965d4",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 8,
+    "sha256": "0a285c43cad42e9bc29a1f039280d2c0b76b905b7f3a4a0c4e395cf6a0bdefa0",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 9,
+    "sha256": "8d482672043e662fdc2a96644ae0b03a8f84b1bdc73b0ff4e511d4066bd271d2",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 10,
+    "sha256": "4db204e440bf122e03333352595e48cd556d1b55acee2881a122852e4088d8ad",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 11,
+    "sha256": "681955b431a029913ccc71ea877800fdceda53ea398b4d17e0a9c08e5fc05b85",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 12,
+    "sha256": "bd9b7acfeea0d126001376c4d6b3b416f148bcbae82b0ab432bef85d1a32c111",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 13,
+    "sha256": "9b94e0da60c61270f080b0802085738fb546112b48f117e1fc733cfb35f98047",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 14,
+    "sha256": "eac1cc0ddaf5e213a78a2d16d11a677b93ba3b8110c4593dbf427ff92f220e02",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  },
+  {
+    "index": 15,
+    "sha256": "0e64019463c065377967cbcc33815b5a663e09687a2d070138e70b018fa6b44f",
+    "shape": [
+      1024,
+      1024,
+      3
+    ]
+  }
+]

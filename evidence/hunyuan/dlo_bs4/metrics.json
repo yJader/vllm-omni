@@ -1,0 +1,73 @@
+{
+  "summary": {
+    "requests": 512,
+    "throughput_rps": 0.26289730395824534,
+    "latency_p50_ms": 60845.382018,
+    "latency_p95_ms": 61481.8480157,
+    "peak_allocated_bytes": 25149153280,
+    "peak_reserved_bytes": 34496053248
+  },
+  "params": {
+    "model": "HunyuanImage-3.0-Instruct",
+    "model_revision": "2ec2c78bee7d4b94157341fba86c4c2c7b1858b2",
+    "workload": "without_kv/hunyuan_image3",
+    "resolution": 1024,
+    "steps": 20,
+    "dtype": "bfloat16",
+    "diffusion_attention_backend": "TORCH_SDPA",
+    "vae_bs": 1,
+    "contract_revision": "hunyuan-rebase-fixed-microbatches-1",
+    "rounds": 2,
+    "topology": "dlo",
+    "bs": 4,
+    "product": "dlo",
+    "product_commit": "8430c2d2d2ddcc571a8182fb1f525c844a379f8b",
+    "role": "baseline",
+    "batches_per_round": 16,
+    "batch_size_per_rank": 4,
+    "wave_size": 16,
+    "output_type": "pil",
+    "timing_endpoint": "submission_to_pil_ready",
+    "latency_unit": "wave",
+    "torch": "2.10.0+cpu",
+    "torch-npu": "2.10.0.post7",
+    "vllm": "0.34.0+empty",
+    "diffusers": "0.42.0",
+    "transformers": "5.19.0"
+  },
+  "metric_metadata": {
+    "requests": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready"
+    },
+    "throughput_rps": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready",
+      "unit": "requests/s"
+    },
+    "latency_p50_ms": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready",
+      "unit": "ms",
+      "latency_unit": "wave"
+    },
+    "latency_p95_ms": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready",
+      "unit": "ms",
+      "latency_unit": "wave"
+    },
+    "peak_allocated_bytes": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready"
+    },
+    "peak_reserved_bytes": {
+      "measurement_kind": "measured",
+      "timing_endpoint": "submission_to_pil_ready"
+    }
+  },
+  "kind": "performance",
+  "throughput_unit": "requests",
+  "previews": {},
+  "gaps": []
+}

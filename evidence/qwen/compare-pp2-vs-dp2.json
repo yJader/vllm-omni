@@ -1,0 +1,213 @@
+{
+  "left": "rmixed",
+  "right": "rmixed",
+  "output_type": "pil",
+  "atol": 1,
+  "rtol": 0.0,
+  "pairs": 16,
+  "exact_pairs": 16,
+  "allclose_pairs": 16,
+  "max_abs": 0.0,
+  "rmse_range": [
+    0.0,
+    0.0
+  ],
+  "cosine_range": [
+    0.9999999999999998,
+    1.0000000000000002
+  ],
+  "requests": [
+    {
+      "request_id": "c8-r0-q0",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q1",
+      "profile": "512x512-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q10",
+      "profile": "768x768-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 0.9999999999999998
+    },
+    {
+      "request_id": "c8-r0-q11",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q12",
+      "profile": "512x512-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q13",
+      "profile": "768x768-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q14",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 0.9999999999999999
+    },
+    {
+      "request_id": "c8-r0-q15",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0000000000000002
+    },
+    {
+      "request_id": "c8-r0-q2",
+      "profile": "768x768-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q3",
+      "profile": "768x768-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0000000000000002
+    },
+    {
+      "request_id": "c8-r0-q4",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q5",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q6",
+      "profile": "1536x1536-s35",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 0.9999999999999999
+    },
+    {
+      "request_id": "c8-r0-q7",
+      "profile": "512x512-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q8",
+      "profile": "1024x1024-s25",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0
+    },
+    {
+      "request_id": "c8-r0-q9",
+      "profile": "512x512-s20",
+      "exact": true,
+      "shape_dtype_and_finite": true,
+      "allclose": true,
+      "max_abs": 0.0,
+      "mae": 0.0,
+      "rmse": 0.0,
+      "relative_rmse": 0.0,
+      "cosine": 1.0000000000000002
+    }
+  ]
+}

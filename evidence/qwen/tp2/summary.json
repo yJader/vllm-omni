@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "status": "complete",
+  "measurement": true,
+  "layout": "tp2",
+  "resolution": "mixed",
+  "config": {
+    "layout": "tp2",
+    "pp": 1,
+    "tp": 2,
+    "replicas": 1,
+    "resolution": "mixed",
+    "steps": 20,
+    "request_profiles": [
+      {
+        "name": "512x512-s20",
+        "width": 512,
+        "height": 512,
+        "num_inference_steps": 20,
+        "weight": 0.15
+      },
+      {
+        "name": "768x768-s20",
+        "width": 768,
+        "height": 768,
+        "num_inference_steps": 20,
+        "weight": 0.25
+      },
+      {
+        "name": "1024x1024-s25",
+        "width": 1024,
+        "height": 1024,
+        "num_inference_steps": 25,
+        "weight": 0.45
+      },
+      {
+        "name": "1536x1536-s35",
+        "width": 1536,
+        "height": 1536,
+        "num_inference_steps": 35,
+        "weight": 0.15
+      }
+    ],
+    "max_concurrent_batches": null,
+    "concurrency": [
+      8
+    ],
+    "requests": 16,
+    "rounds": 1,
+    "warmup": 2,
+    "seed": 42,
+    "model": "Qwen-Image",
+    "prompt": "A red panda reading a book in a sunlit garden, detailed photograph.",
+    "guidance_scale": 4.0,
+    "mode": "measure",
+    "output_type": "pil",
+    "format_images": true,
+    "timeout": 300.0,
+    "repo": "baseline",
+    "directory": "measure"
+  },
+  "timing_endpoint": "controller receives decoded and formatted image-ready acknowledgement",
+  "global_concurrency": true,
+  "cases": [
+    {
+      "concurrency": 8,
+      "rounds": [
+        {
+          "round": 0,
+          "requests": 16,
+          "wall_seconds": 179.110504366,
+          "requests_per_second": 0.08933032742348322,
+          "max_global_inflight": 8,
+          "replica_request_counts": {
+            "0": 16
+          },
+          "profile_counts": {
+            "1024x1024-s25": 7,
+            "512x512-s20": 4,
+            "768x768-s20": 4,
+            "1536x1536-s35": 1
+          },
+          "latency_ms": {
+            "p50": 86096.1209865,
+            "p95": 108454.49752525
+          }
+        }
+      ],
+      "requests": 16,
+      "profile_counts": {
+        "1024x1024-s25": 7,
+        "512x512-s20": 4,
+        "768x768-s20": 4,
+        "1536x1536-s35": 1
+      },
+      "requests_per_second": 0.08933032742348322,
+      "latency_ms": {
+        "p50": 86096.1209865,
+        "p95": 108454.49752525
+      }
+    }
+  ],
+  "backends": [
+    {
+      "event": "ready",
+      "replica": 0,
+      "pid": 210542,
+      "cuda_visible_devices": "0,1",
+      "engine_module": "diffusion_engine.py",
+      "versions": {
+        "torch": "2.14.0+cu132",
+        "vllm": "0.35.0",
+        "diffusers": "0.42.1"
+      }
+    }
+  ],
+  "profile_counts": {
+    "1024x1024-s25": 7,
+    "512x512-s20": 4,
+    "768x768-s20": 4,
+    "1536x1536-s35": 1
+  },
+  "backend_exitcodes": [
+    0
+  ]
+}
