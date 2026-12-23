@@ -838,35 +838,38 @@ def test_hunyuan_request_mode_rejected_under_pipeline_parallelism(monkeypatch):
         t2i(batch_size=1, image_size=[64, 64])
 
 
-def _hunyuan_ar_kv_pp_gloo_worker(local_rank: int, init_method: str, result_queue) -> None:
+def _hunyuan_ar_kv_pp_gloo_worker(local_rank: int, init_method: str, result_queue, tp_size: int = 1) -> None:
     import vllm.forward_context as vllm_forward_context
+    from vllm.distributed.parallel_state import get_tp_group
 
     from tests.helpers.distributed import configure_cpu_collective_worker
     from vllm_omni.diffusion.distributed.parallel_state import (
         destroy_distributed_env,
+        get_pp_group,
         init_distributed_environment,
         initialize_model_parallel,
     )
 
     configure_cpu_collective_worker()
     init_distributed_environment(
-        world_size=2,
+        world_size=2 * tp_size,
         rank=local_rank,
         distributed_init_method=init_method,
         backend="gloo",
     )
-    initialize_model_parallel(pipeline_parallel_size=2, backend="gloo")
+    initialize_model_parallel(pipeline_parallel_size=2, tensor_parallel_size=tp_size, backend="gloo")
 
     orig_set_fc = vllm_forward_context.set_forward_context
     vllm_forward_context.set_forward_context = lambda *a, **k: nullcontext()
     try:
-        host, t2i = _build_hunyuan_stage_pipeline(
-            local_rank, step_execution=True, embed_fill=3.0, with_inject_mock=True
-        )
+        pp_rank = get_pp_group().rank_in_group
+        tp_rank = get_tp_group().rank_in_group
+        host, t2i = _build_hunyuan_stage_pipeline(pp_rank, step_execution=True, embed_fill=3.0, with_inject_mock=True)
 
+        bad_layer0_val = torch.zeros(8, 1 if (pp_rank, tp_rank) == (0, 0) else 2, 4)
         bad_ids, bad_kwargs = _make_ar_kv_inputs(
             {
-                0: {"key": torch.zeros(8, 2, 4), "value": torch.zeros(8, 1, 4)},
+                0: {"key": torch.zeros(8, 2, 4), "value": bad_layer0_val},
                 1: {"key": torch.zeros(8, 2, 4), "value": torch.zeros(8, 2, 4)},
             }
         )
@@ -877,19 +880,33 @@ def _hunyuan_ar_kv_pp_gloo_worker(local_rank: int, init_method: str, result_queu
             bad_err = None
         except ValueError as exc:
             bad_err = str(exc)
+        bad_prefill_shapes = list(host.model.seen_shapes)
+        bad_inject_calls = host.inject_ar_kv_into_layers.call_count
 
-        ok_ar_kv = {
-            0: {"key": torch.zeros(8, 2, 4), "value": torch.zeros(8, 2, 4)},
-            1: {"key": torch.zeros(5, 2, 4), "value": torch.zeros(5, 2, 4)},
-        }
-        ok_ids, ok_kwargs = _make_ar_kv_inputs(ok_ar_kv)
+        layer0_len = 8 if tp_rank == 0 else 7
+        layer1_len = 5 if tp_rank == 0 else 4
+        ok_ids, ok_kwargs = _make_ar_kv_inputs(
+            {
+                0: {"key": torch.zeros(layer0_len, 2, 4), "value": torch.zeros(layer0_len, 2, 4)},
+                1: {"key": torch.zeros(layer1_len, 2, 4), "value": torch.zeros(layer1_len, 2, 4)},
+            }
+        )
         out_ids, reuse_len = t2i._maybe_handle_ar_kv_reuse(
             ok_ids, ok_kwargs, batch_size=1, cfg_parallel_ready=False, cfg_rank=None, device=torch.device("cpu")
         )
         host._sync_pp_send()
         inject_lens = [call.args[1] for call in host.inject_ar_kv_into_layers.call_args_list]
         result_queue.put(
-            (local_rank, bad_err, reuse_len, tuple(out_ids.shape), list(host.model.seen_shapes), inject_lens)
+            (
+                (pp_rank, tp_rank),
+                bad_err,
+                bad_prefill_shapes,
+                bad_inject_calls,
+                reuse_len,
+                tuple(out_ids.shape),
+                list(host.model.seen_shapes),
+                inject_lens,
+            )
         )
         torch.distributed.barrier()
     finally:
@@ -897,24 +914,37 @@ def _hunyuan_ar_kv_pp_gloo_worker(local_rank: int, init_method: str, result_queu
         destroy_distributed_env()
 
 
-def test_dense_ar_kv_pp_gloo_validation_and_exchange():
+@pytest.mark.parametrize("tp_size", [1, 2], ids=["pp2-tp1", "pp2-tp2"])
+def test_dense_ar_kv_pp_gloo_validation_and_exchange(tp_size: int):
     from vllm.utils.network_utils import get_file_store_init_method
 
     from tests.helpers.distributed import collective_context, start_collective_workers
 
+    nprocs = 2 * tp_size
     mp_context = collective_context("cpu")
     manager = mp_context.Manager()
     q = manager.Queue()
     start_collective_workers(
         _hunyuan_ar_kv_pp_gloo_worker,
-        args=(get_file_store_init_method(), q),
-        nprocs=2,
+        args=(get_file_store_init_method(), q, tp_size),
+        nprocs=nprocs,
         device_kind="cpu",
     )
-    outcomes = {rank: rest for rank, *rest in (q.get(), q.get())}
-    assert outcomes[0][0] is not None and "incompatible per-token width" in outcomes[0][0]
-    assert outcomes[1][0] is not None and "another pipeline parallel stage" in outcomes[1][0]
-    assert outcomes[0][1] == 5 and outcomes[1][1] == 5
-    assert outcomes[0][2] == (2, 7) and outcomes[1][2] == (2, 7)
-    assert outcomes[0][3] == [(1, 3, 4)] and outcomes[1][3] == [(1, 3, 4)]
-    assert outcomes[0][4] == [5] and outcomes[1][4] == [5]
+    outcomes = {coord: rest for coord, *rest in (q.get() for _ in range(nprocs))}
+    expected_reuse = 5 if tp_size == 1 else 4
+    expected_out_shape = (2, 12 - expected_reuse)
+    expected_prefill_shape = [(1, expected_reuse - 2, 4)]
+
+    for coord, (bad_err, bad_shapes, bad_injects, reuse_len, out_shape, seen_shapes, inject_lens) in outcomes.items():
+        assert bad_err is not None
+        if coord == (0, 0):
+            assert "incompatible per-token width" in bad_err
+        elif coord == (0, 1):
+            assert "AR KV cache validation failed on another tensor parallel shard" in bad_err
+        else:
+            assert "AR KV cache validation failed on another pipeline parallel stage" in bad_err
+        assert bad_shapes == [] and bad_injects == 0
+        assert reuse_len == expected_reuse
+        assert out_shape == expected_out_shape
+        assert seen_shapes == expected_prefill_shape
+        assert inject_lens == [expected_reuse]

@@ -172,6 +172,10 @@ class DiffusionExecutor(ABC):
         """
         return None
 
+    def mark_failed(self) -> None:
+        """Mark the executor fatally failed so shutdown triggers failure callbacks."""
+        return None
+
     def register_chunk_ready_handler(
         self,
         handler: Callable[[str, int, DiffusionOutput | None, str | None], None] | None,

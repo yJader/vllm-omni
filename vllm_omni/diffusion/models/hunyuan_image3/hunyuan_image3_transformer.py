@@ -3101,22 +3101,45 @@ class HunyuanImage3Text2ImagePipeline(DiffusionPipeline):
         positive_reuse_len: int,
         local_error: Exception | None,
     ) -> int:
-        if not (is_pp_group_initialized() and get_pp_group().world_size > 1):
+        from vllm.distributed.parallel_state import get_tp_group, model_parallel_is_initialized
+
+        tp_group = None
+        if model_parallel_is_initialized():
+            try:
+                tp_group = get_tp_group()
+            except AssertionError:
+                tp_group = None
+        pp_group = get_pp_group() if is_pp_group_initialized() else None
+        groups = [
+            (dim_name, group)
+            for dim_name, group in (("tensor parallel shard", tp_group), ("pipeline parallel stage", pp_group))
+            if group is not None and group.world_size > 1
+        ]
+
+        if not groups:
             if local_error is not None:
                 raise local_error
             return positive_reuse_len
 
-        pp_group = get_pp_group()
-        local_error_msg = None if local_error is None else (str(local_error) or type(local_error).__name__)
-        local_status = (local_error_msg, int(positive_reuse_len))
-        gathered: list[tuple[str | None, int] | None] = [None] * pp_group.world_size
-        torch.distributed.all_gather_object(gathered, local_status, group=pp_group.cpu_group)
+        error_msg = None if local_error is None else (str(local_error) or type(local_error).__name__)
+        error_dim: str | None = None
+        reuse_len = int(positive_reuse_len)
+        for dim_name, group in groups:
+            gathered: list[tuple[str | None, int] | None] = [None] * group.world_size
+            torch.distributed.all_gather_object(gathered, (error_msg, reuse_len), group=group.cpu_group)
+            valid = [entry for entry in gathered if entry is not None]
+            if error_msg is None:
+                peer_errors = [entry[0] for entry in valid if entry[0] is not None]
+                if peer_errors:
+                    error_msg = peer_errors[0]
+                    error_dim = dim_name
+            reuse_len = min(entry[1] for entry in valid)
+
         if local_error is not None:
             raise local_error
-        peer_errors = [entry[0] for entry in gathered if entry is not None and entry[0] is not None]
-        if peer_errors:
-            raise ValueError(f"AR KV cache validation failed on another pipeline parallel stage: {peer_errors[0]}")
-        return min(entry[1] for entry in gathered if entry is not None)
+        if error_msg is not None:
+            raise ValueError(f"AR KV cache validation failed on another {error_dim}: {error_msg}")
+        return reuse_len
 
     def _maybe_run_negative_cfg_prefill(
         self,

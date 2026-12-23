@@ -180,7 +180,10 @@ def test_release_drains_pp_sends_after_feedback(pending_feedback):
     assert runner.input_batch is None
 
 
-def test_release_clears_and_drains_remaining_pp_sends_on_error(pending_feedback, monkeypatch):
+@pytest.mark.parametrize("bundled", [False, True], ids=["separate-handles", "pending-send-bundle"])
+def test_release_clears_and_drains_remaining_pp_sends_on_error(pending_feedback, monkeypatch, bundled: bool):
+    from vllm_omni.diffusion.distributed.group_coordinator import _PendingSend
+
     class Pipeline(PipelineParallelMixin, CFGParallelMixin):
         pass
 
@@ -190,7 +193,9 @@ def test_release_clears_and_drains_remaining_pp_sends_on_error(pending_feedback,
     trailing_send = _Work()
     send_error = RuntimeError("send failed")
     monkeypatch.setattr(failed_send, "wait", lambda: (_ for _ in ()).throw(send_error))
-    runner.pipeline._pp_send_work = [failed_send, trailing_send]
+    runner.pipeline._pp_send_work = (
+        [_PendingSend([failed_send, trailing_send], ())] if bundled else [failed_send, trailing_send]
+    )
 
     with pytest.raises(RuntimeError, match="send failed") as exc:
         runner.release_step_requests([state.request_id])
