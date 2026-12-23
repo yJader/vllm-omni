@@ -540,6 +540,10 @@ class MultiprocDiffusionExecutor(AsyncOutputFutureMixin, DiffusionExecutor):
         """Register a callback invoked when a worker process dies."""
         self._failure_callbacks.append(callback)
 
+    def mark_failed(self) -> None:
+        """Mark the executor fatally failed so shutdown invokes failure callbacks."""
+        self._is_failed = True
+
     def register_chunk_ready_handler(
         self,
         handler: Callable[[str, int, DiffusionOutput | None, str | None], None] | None,
@@ -1308,8 +1312,14 @@ class MultiprocDiffusionExecutor(AsyncOutputFutureMixin, DiffusionExecutor):
             except Exception:
                 logger.debug("Failed to close result queue shared memory", exc_info=True)
             proc = processes[idx] if idx < len(processes) else None
-            exitcode = getattr(proc, "exitcode", None) if proc is not None else None
-            if proc is not None and not proc.is_alive() and isinstance(exitcode, int) and exitcode != 0:
+            if proc is None:
+                continue
+            try:
+                exitcode = getattr(proc, "exitcode", None)
+                alive = proc.is_alive()
+            except ValueError:
+                continue
+            if not alive and isinstance(exitcode, int) and exitcode != 0:
                 try:
                     shm.unlink()
                 except FileNotFoundError:

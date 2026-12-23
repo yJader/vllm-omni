@@ -929,7 +929,18 @@ async def test_enqueue_timeout_with_concurrent_close_and_slow_shutdown_completes
 
 
 @pytest.mark.asyncio
-async def test_async_enqueue_timeout_notifies_inline_client_once_without_health_check(monkeypatch):
+@pytest.mark.parametrize(
+    ("scenario", "expected_error"),
+    [
+        ("enqueue_timeout", "broadcast queue"),
+        ("step_timeout", "Pipeline step timed out"),
+    ],
+)
+async def test_async_timeout_notifies_inline_client_once_without_health_check(
+    monkeypatch,
+    scenario: str,
+    expected_error: str,
+):
     from vllm.v1.engine.exceptions import EngineDeadError
 
     from tests.diffusion.test_step_pp_result_pump import _make_real_ring_buffer_executor
@@ -937,8 +948,9 @@ async def test_async_enqueue_timeout_notifies_inline_client_once_without_health_
     from vllm_omni.engine.stage_init_utils import StageMetadata
 
     executor, mq = _make_real_ring_buffer_executor(max_chunks=2)
-    mq.enqueue({"type": "noop"})
-    mq.enqueue({"type": "noop"})
+    if scenario == "enqueue_timeout":
+        mq.enqueue({"type": "noop"})
+        mq.enqueue({"type": "noop"})
     callbacks: list[int] = []
     executor.register_failure_callback(lambda: callbacks.append(1))
 
@@ -968,7 +980,7 @@ async def test_async_enqueue_timeout_notifies_inline_client_once_without_health_
 
             buffered = client.get_diffusion_output_nowait()
             assert buffered is not None and buffered.request_id == "req-m7"
-            assert buffered.finished is True and "broadcast queue" in (buffered.error or "")
+            assert buffered.finished is True and expected_error in (buffered.error or "")
 
             with pytest.raises(EngineDeadError):
                 client.get_diffusion_output_nowait()
@@ -982,3 +994,141 @@ async def test_async_enqueue_timeout_notifies_inline_client_once_without_health_
             if executor._finalizer.alive:
                 executor._finalizer.detach()
             del mq
+
+
+@pytest.mark.asyncio
+async def test_aborted_batch_a_delivers_once_before_draining_stalled_batch_b():
+    with _running_engine(max_concurrent_batches=2, max_num_seqs=2) as engine:
+        engine._pipeline_step_timeout_s = 0.25
+        with engine._cv:
+            out_a1 = _add_request(engine, "a1", steps=2)
+            out_a2 = _add_request(engine, "a2", steps=2)
+        await _wait_until(lambda: len(engine.executor.batches) == 1)
+        batch_a, entry_a, result_a = engine.executor.batches[0]
+        assert set(batch_a.scheduled_request_ids) == {"a1", "a2"}
+        entry_a.set_result(None)
+
+        out_b = _add_request(engine, "b", steps=2)
+        await _wait_until(lambda: len(engine.executor.batches) == 2)
+        _, entry_b, result_b = engine.executor.batches[1]
+        entry_b.set_result(None)
+
+        engine.abort("a1")
+        result_a.set_result(_step_output("a1", "a2", finished=False))
+
+        term_a1 = await asyncio.wait_for(out_a1.get(), timeout=0.15)
+        assert term_a1.aborted is True
+        assert not result_b.done()
+        with pytest.raises(ValueError, match="already active"):
+            engine.add_request(
+                OmniDiffusionRequest(
+                    prompt="reuse",
+                    sampling_params=OmniDiffusionSamplingParams(num_inference_steps=2),
+                    request_id="a1",
+                )
+            )
+
+        term_a2 = await asyncio.wait_for(out_a2.get(), timeout=2.0)
+        term_b = await asyncio.wait_for(out_b.get(), timeout=2.0)
+        assert term_a2.error is not None and "Pipeline step timed out" in term_a2.error
+        assert term_b.error is not None and "Pipeline step timed out" in term_b.error
+        await _wait_until(lambda: not engine.worker_thread.is_alive())
+        assert out_a1.empty()
+        assert engine.executor.rpc_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("close_before_deliver", [True, False], ids=["close-wins", "abort-wins"])
+async def test_concurrent_close_and_terminal_delivery_emit_single_terminal(close_before_deliver: bool):
+    with _running_engine(max_concurrent_batches=2) as engine:
+        out_a = _add_request(engine, "a", steps=2)
+        await _wait_until(lambda: len(engine.executor.batches) == 1)
+        _, entry_a, result_a = engine.executor.batches[0]
+        entry_a.set_result(None)
+
+        out_b = _add_request(engine, "b", steps=2)
+        await _wait_until(lambda: len(engine.executor.batches) == 2)
+        _, entry_b, result_b = engine.executor.batches[1]
+        entry_b.set_result(None)
+
+        if close_before_deliver:
+            entered = threading.Event()
+            release = threading.Event()
+            orig_finish = engine._finish_request_stream
+
+            def _blocking_finish(chunk_state, finished):
+                entered.set()
+                assert release.wait(timeout=2.0)
+                return orig_finish(chunk_state, finished)
+
+            engine._finish_request_stream = _blocking_finish
+            engine.abort("a")
+            result_a.set_result(_step_output("a", finished=False))
+            await _wait_until(entered.is_set)
+
+            close_thread = threading.Thread(target=engine.close)
+            close_thread.start()
+            await _wait_until(lambda: engine._closed)
+            release.set()
+            result_b.set_result(_step_output("b", finished=True))
+            await asyncio.to_thread(close_thread.join, 3.0)
+
+            term_a = await asyncio.wait_for(out_a.get(), timeout=1.0)
+            assert term_a.error == "DiffusionEngine is closed."
+            assert out_a.empty()
+        else:
+            engine.abort("a")
+            result_a.set_result(_step_output("a", finished=False))
+            term_a = await asyncio.wait_for(out_a.get(), timeout=0.5)
+            assert term_a.aborted is True
+
+            close_thread = threading.Thread(target=engine.close)
+            close_thread.start()
+            await _wait_until(lambda: engine._closed)
+            result_b.set_result(_step_output("b", finished=True))
+            await asyncio.to_thread(close_thread.join, 3.0)
+
+            term_b = await asyncio.wait_for(out_b.get(), timeout=1.0)
+            assert term_b.error == "DiffusionEngine is closed."
+            assert out_a.empty()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_close_calls_share_single_shutdown_owner():
+    with _running_engine(max_concurrent_batches=2) as engine:
+        entered = threading.Event()
+        release = threading.Event()
+        shutdown_calls = 0
+        scheduler_closes = 0
+        orig_shutdown = engine.executor.shutdown
+        orig_sched_close = engine.scheduler.close
+
+        def _slow_shutdown():
+            nonlocal shutdown_calls
+            shutdown_calls += 1
+            entered.set()
+            assert release.wait(timeout=3.0)
+            orig_shutdown()
+
+        def _count_sched_close():
+            nonlocal scheduler_closes
+            scheduler_closes += 1
+            orig_sched_close()
+
+        engine.executor.shutdown = _slow_shutdown
+        engine.scheduler.close = _count_sched_close
+
+        t1 = threading.Thread(target=engine.close)
+        t2 = threading.Thread(target=engine.close)
+        t1.start()
+        assert await asyncio.to_thread(entered.wait, 2.0)
+        t2.start()
+        await asyncio.sleep(0.05)
+        assert t2.is_alive()
+        release.set()
+        await asyncio.to_thread(t1.join, 3.0)
+        await asyncio.to_thread(t2.join, 3.0)
+
+        assert not t1.is_alive() and not t2.is_alive()
+        assert shutdown_calls == 1 and scheduler_closes == 1
+        assert engine._shutdown_complete is True

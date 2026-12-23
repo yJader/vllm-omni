@@ -12,6 +12,7 @@ import os
 import queue
 import threading
 import time
+import weakref
 from collections import deque
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -590,6 +591,7 @@ class DiffusionEngine:
         self._rpc_lock = threading.RLock()
         self._cv = threading.Condition(self._rpc_lock)
         self._out_streams: dict[str, asyncio.Queue[DiffusionOutput]] = {}
+        self._delivered_terminal_streams: weakref.WeakSet[asyncio.Queue[DiffusionOutput]] = weakref.WeakSet()
         # Track ownership by stream because request IDs can be reused.
         self._unclaimed_async_outputs: dict[asyncio.Queue[DiffusionOutput], set[str]] = {}
         self._shutdown_output_futures: dict[
@@ -597,6 +599,7 @@ class DiffusionEngine:
         ] = {}
         self._closed = False
         self._shutting_down = False
+        self._shutdown_in_progress = False
         self._shutdown_complete = False
         self.abort_queue: queue.Queue[str] = queue.Queue()
         self._request_cancellations = None
@@ -1702,7 +1705,10 @@ class DiffusionEngine:
             if self.stop_event is not None:
                 self.stop_event.set()
             self._cancel_request_chunk_states_locked()
-            streams = list(self._out_streams.values())
+            delivered = getattr(self, "_delivered_terminal_streams", None)
+            streams = [stream for stream in self._out_streams.values() if delivered is None or stream not in delivered]
+            if delivered is not None:
+                delivered.update(streams)
             self._cv.notify_all()
 
         logger.error("Diffusion engine failed; stopping workers before releasing KV pages", exc_info=exc)
@@ -1712,6 +1718,9 @@ class DiffusionEngine:
         self._fail_pending_rpcs(exc)
         # If Worker shutdown fails, retain the Scheduler reservations. A
         # remote producer may still be writing into those allocations.
+        mark_failed = getattr(self.executor, "mark_failed", None)
+        if callable(mark_failed):
+            mark_failed()
         self.executor.shutdown()
         try:
             self.scheduler.close()
@@ -1748,6 +1757,42 @@ class DiffusionEngine:
             self._fail_engine(exc)
             raise
 
+    def _cleanup_stepwise_batch(self, cleanup_ids: Iterable[str], *, release_retired: bool = False) -> None:
+        ids = set(cleanup_ids)
+        if not ids:
+            return
+        self._cleanup_stepwise_requests(ids)
+        self._remove_diffusion_kv_requests(ids)
+        if release_retired:
+            with self._cv:
+                for request_id in ids:
+                    self.scheduler.pop_request_state(request_id)
+                    if self._request_cancellations is not None:
+                        self._request_cancellations.finish(request_id)
+
+    def _deliver_terminal_output(
+        self,
+        stream: asyncio.Queue[DiffusionOutput] | None,
+        out: DiffusionOutput,
+    ) -> None:
+        async_output_id = out.async_output_id
+        if stream is None:
+            if async_output_id is not None:
+                self.executor.drop_output(async_output_id)
+            return
+        delivered_now = False
+        with self._cv:
+            delivered = getattr(self, "_delivered_terminal_streams", None)
+            if delivered is None or stream not in delivered:
+                if delivered is not None:
+                    delivered.add(stream)
+                if async_output_id is not None:
+                    self._unclaimed_async_outputs.setdefault(stream, set()).add(async_output_id)
+                self._put_queue_output(stream, out)
+                delivered_now = True
+        if not delivered_now and async_output_id is not None:
+            self.executor.drop_output(async_output_id)
+
     def _emit_finished_outputs(
         self,
         finished_ids: set[str],
@@ -1755,20 +1800,31 @@ class DiffusionEngine:
         missing_result_error: str = "Diffusion execution finished without a final output",
         worker_cleaned_ids: set[str] | None = None,
     ) -> None:
-        self._cleanup_stepwise_requests(finished_ids - (worker_cleaned_ids or set()))
-        self._remove_diffusion_kv_requests(finished_ids - (worker_cleaned_ids or set()))
+        cleanup_ids = finished_ids - (worker_cleaned_ids or set())
+        defer_cleanup = bool(self._pipeline_async_enabled and self._pending_batches)
+        if not defer_cleanup:
+            self._cleanup_stepwise_batch(cleanup_ids)
         for rid in finished_ids:
             if runner_output is not None:
                 _output = runner_output.get_request_output(rid)
             else:
                 _output = None
-            self._emit_finished_request(rid, _output, missing_result_error)
+            self._emit_finished_request(
+                rid,
+                _output,
+                missing_result_error,
+                release_request=not (defer_cleanup and rid in cleanup_ids),
+            )
+        if defer_cleanup:
+            self._cleanup_stepwise_batch(cleanup_ids, release_retired=True)
 
     def _emit_finished_request(
         self,
         request_id: str,
         runner_output: RunnerOutput | None,
         missing_result_error: str,
+        *,
+        release_request: bool = True,
     ) -> None:
         # Capture the old stream before finalization permits ID reuse. Only
         # the busy loop removes request state, so it cannot change in between.
@@ -1777,11 +1833,13 @@ class DiffusionEngine:
             # Detach output state before finalization permits request-id reuse.
             # Waiting on final packing must never pop a newly admitted stream.
             chunk_state = self._request_chunk_states.pop(request_id, None)
-        finished = self._finalize_finished_request(request_id, runner_output, missing_result_error)
+        finished = self._finalize_finished_request(
+            request_id, runner_output, missing_result_error, release_request=release_request
+        )
         out = self._finish_request_stream(chunk_state, finished)
         if out is None:
             return
-        self._put_stream_output(stream, out)
+        self._deliver_terminal_output(stream, out)
 
     def _emit_outputs(
         self,
@@ -1810,8 +1868,10 @@ class DiffusionEngine:
             )
             return
 
-        self._cleanup_stepwise_requests(finished_ids - worker_cleaned_ids)
-        self._remove_diffusion_kv_requests(finished_ids - worker_cleaned_ids)
+        cleanup_ids = finished_ids - worker_cleaned_ids
+        defer_cleanup = bool(self._pipeline_async_enabled and self._pending_batches)
+        if not defer_cleanup:
+            self._cleanup_stepwise_batch(cleanup_ids)
 
         delivered_finished_req_ids: set[str] = set()
 
@@ -1831,8 +1891,10 @@ class DiffusionEngine:
                         violation = "streaming_buffer_seconds must fit a complete media chunk"
                     if violation is not None:
                         self.scheduler.finish_requests(request_id, DiffusionRequestStatus.FINISHED_ERROR)
-                        self._cleanup_stepwise_requests([request_id])
-                        self._remove_diffusion_kv_requests([request_id])
+                        if defer_cleanup:
+                            cleanup_ids.add(request_id)
+                        else:
+                            self._cleanup_stepwise_batch([request_id])
                         req_output.result = DiffusionOutput(error=violation)
                         finished_ids.add(request_id)
                     else:
@@ -1856,6 +1918,7 @@ class DiffusionEngine:
                     request_id,
                     req_output,
                     missing_result_error="Diffusion step execution finished without a final output.",
+                    release_request=not (defer_cleanup and request_id in cleanup_ids),
                 )
                 delivered_finished_req_ids.add(request_id)
             elif req_output is not None and req_output.result is not None:
@@ -1869,7 +1932,10 @@ class DiffusionEngine:
                 request_id,
                 None,
                 missing_result_error="Diffusion step request finished without execution output.",
+                release_request=not (defer_cleanup and request_id in cleanup_ids),
             )
+        if defer_cleanup:
+            self._cleanup_stepwise_batch(cleanup_ids, release_retired=True)
 
     def _has_output_stream(self, request_id: str) -> bool:
         with self._cv:
@@ -2163,6 +2229,9 @@ class DiffusionEngine:
         with self._cv:
             if self._out_streams.get(request_id) is queue:
                 self._out_streams.pop(request_id, None)
+            delivered = getattr(self, "_delivered_terminal_streams", None)
+            if delivered is not None:
+                delivered.discard(queue)
             abandoned_ids = self._unclaimed_async_outputs.pop(queue, set())
             self._shutdown_output_futures.pop(queue, None)
         for async_output_id in abandoned_ids:
@@ -2713,7 +2782,13 @@ class DiffusionEngine:
                     self._request_cancellations.cancel_all()
                 if self.stop_event is not None:
                     self.stop_event.set()
-                pending_streams = list(self._out_streams.values())
+                delivered = getattr(self, "_delivered_terminal_streams", None)
+                pending_streams = [
+                    stream for stream in self._out_streams.values() if delivered is None or stream not in delivered
+                ]
+                if delivered is not None:
+                    delivered.update(pending_streams)
+                live_streams = set(self._out_streams.values())
                 self._out_streams.clear()
                 if self._streaming_playback is not None:
                     self._streaming_playback.clear()
@@ -2721,7 +2796,6 @@ class DiffusionEngine:
                 self._request_chunk_states.clear()
                 # Registered streams retain ownership of queued outputs until
                 # their consumers finish draining or close their generators.
-                live_streams = set(pending_streams)
                 for stream in list(self._unclaimed_async_outputs):
                     if stream not in live_streams:
                         abandoned_ids.update(self._unclaimed_async_outputs.pop(stream))
@@ -2767,15 +2841,26 @@ class DiffusionEngine:
         else:
             self._loop_started = False
 
-        if self._shutdown_complete:
-            return
+        with self._cv:
+            while getattr(self, "_shutdown_in_progress", False):
+                self._cv.wait()
+            if self._shutdown_complete or getattr(self, "_shutting_down", False):
+                return
+            self._shutting_down = True
+            self._shutdown_in_progress = True
 
-        self._poll_native_kv(drain_all=True)
-        self.executor.shutdown()
-        self.scheduler.close()
-        if self._request_cancellations is not None:
-            self._request_cancellations.close()
-        self._shutdown_complete = True
+        try:
+            self._poll_native_kv(drain_all=True)
+            self.executor.shutdown()
+            self.scheduler.close()
+            if self._request_cancellations is not None:
+                self._request_cancellations.close()
+            with self._cv:
+                self._shutdown_complete = True
+        finally:
+            with self._cv:
+                self._shutdown_in_progress = False
+                self._cv.notify_all()
 
     def abort(self, request_id: str | Iterable[str]) -> None:
         request_ids = [request_id] if isinstance(request_id, str) else list(request_id)
@@ -2865,6 +2950,8 @@ class DiffusionEngine:
         request_id: str,
         runner_output: RunnerOutput | None = None,
         missing_result_error: str = "Diffusion scheduler finished target request without execution output.",
+        *,
+        release_request: bool = True,
     ) -> DiffusionOutput:
         with self._cv:
             playback = (self._streaming_playback or {}).get(request_id)
@@ -2872,10 +2959,11 @@ class DiffusionEngine:
                 assert self._streaming_playback is not None
                 self._streaming_playback.pop(request_id, None)
             state = self.scheduler.get_request_state(request_id)
-            popped_state = self.scheduler.pop_request_state(request_id)
-            state = state or popped_state
-            if self._request_cancellations is not None:
-                self._request_cancellations.finish(request_id)
+            if release_request:
+                popped_state = self.scheduler.pop_request_state(request_id)
+                state = state or popped_state
+                if self._request_cancellations is not None:
+                    self._request_cancellations.finish(request_id)
 
         if state is None:
             raise RuntimeError(f"Diffusion scheduler lost state for request {request_id}.")

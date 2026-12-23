@@ -8,7 +8,7 @@
 # Copyright (c) 2022, NVIDIA CORPORATION. All rights reserved.
 import pickle
 from collections import namedtuple
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any, Protocol, TypeVar, cast
 
 import torch
@@ -25,6 +25,20 @@ logger = init_logger(__name__)
 TensorMetadata = namedtuple("TensorMetadata", ["device", "dtype", "size"])
 
 
+def wait_all_works(works: Iterable[Any]) -> None:
+    first_error: Exception | None = None
+    for work in works:
+        try:
+            work.wait()
+        except Exception as exc:  # noqa: BLE001
+            if first_error is None:
+                first_error = exc
+            else:
+                logger.exception("Additional error waiting on PP send handle")
+    if first_error is not None:
+        raise first_error
+
+
 class _PendingSend:
     __slots__ = ("works", "buffers")
 
@@ -33,8 +47,7 @@ class _PendingSend:
         self.buffers = buffers
 
     def wait(self) -> None:
-        for work in self.works:
-            work.wait()
+        wait_all_works(self.works)
 
     def is_completed(self) -> bool:
         return all(work.is_completed() for work in self.works)
