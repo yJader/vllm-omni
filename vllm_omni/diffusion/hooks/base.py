@@ -20,6 +20,41 @@ from vllm.logger import init_logger
 logger = init_logger(__name__)
 
 
+def resolve_module_path(
+    model: nn.Module,
+    name: str,
+    *,
+    skip: Callable[[nn.Module], bool] | None = None,
+) -> list[nn.Module]:
+    """Resolve a dotted module path, expanding one ModuleList wildcard.
+
+    ``skip`` is checked before descending into each module. This supports
+    pipeline stages where omitted layers should not become hook targets.
+    """
+    if name.count("*") > 1:
+        raise ValueError("Wildcard '*' can only be used once in the name")
+
+    def visit(module: nn.Module, remaining_name: str) -> list[nn.Module]:
+        if skip is not None and skip(module):
+            return []
+        if remaining_name == "":
+            return [module]
+
+        first_atom, tail = remaining_name.split(".", 1) if "." in remaining_name else (remaining_name, "")
+        if first_atom == "*":
+            if not isinstance(module, nn.ModuleList):
+                raise ValueError("Wildcard '*' can only be used with ModuleList")
+            return [target for child in module for target in visit(child, tail)]
+        if not hasattr(module, first_atom):
+            raise ValueError(f"'{first_atom}' is not a submodule of '{module.__class__.__name__}'")
+        child = getattr(module, first_atom)
+        if not isinstance(child, nn.Module):
+            raise ValueError(f"'{first_atom}' is not a submodule of '{module.__class__.__name__}'")
+        return visit(child, tail)
+
+    return visit(model, name)
+
+
 class StateManager:
     """Manage per-context hook state instances.
 
@@ -51,6 +86,11 @@ class StateManager:
         self._states.clear()
 
 
+@dataclass
+class _FnRef:
+    original_forward: Callable[..., Any]
+
+
 class ModelHook:
     """Base class for model hooks that can override a module's forward.
 
@@ -64,6 +104,8 @@ class ModelHook:
     For more complex behavior, override new_forward to completely replace
     the forward logic.
     """
+
+    fn_ref: _FnRef
 
     def initialize_hook(self, module: nn.Module) -> nn.Module:
         """Initialize the hook when it's registered to a module.
@@ -234,15 +276,10 @@ class HookRegistry:
 
         hook.initialize_hook(self.module)
 
+        original_forward = self.module._omni_original_forward
         if hasattr(hook, "fn_ref"):
-            hook.fn_ref.original_forward = self.module._omni_original_forward
+            hook.fn_ref.original_forward = original_forward
         else:
-            original_forward = self.module._omni_original_forward  # type: ignore[attr-defined]
-
-            class _FnRef:
-                def __init__(self, orig_forward):
-                    self.original_forward = orig_forward
-
             hook.fn_ref = _FnRef(original_forward)
 
         self._hooks[name] = hook

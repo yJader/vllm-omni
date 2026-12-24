@@ -86,9 +86,14 @@ defines how a local stage executes.
 
 This asynchronous design avoids unnecessary blocking between denoising steps.
 
-When a pipeline class is defined, `PipelineParallelMixin` wraps its `diffuse()` method and calls `_sync_pp_send()` in a
-`finally` block after `diffuse()` returns or raises. This keeps model code free of explicit PP cleanup while still
-ensuring that the final non-blocking PP send completes before decode or later collectives.
+When a pipeline class is defined, `PipelineParallelMixin` wraps its `diffuse()` method, including inherited methods.
+The wrapper resolves a final `AsyncLatents` receive before the request output is split, decoded or packed for IPC.
+It calls `_sync_pp_send()` in a `finally` block after `diffuse()` returns or raises. Every pending send is waited,
+including all work items within a send bundle, before the first wait error is raised.
+
+Hunyuan AR-KV reuse agrees on validation errors and the minimum reusable prefix across both TP and PP groups.
+Every participating rank completes this agreement before raising a validation error, injecting KV or entering
+negative CFG prefill. This keeps the collective order and query lengths consistent across TP shards.
 
 Step execution calls `denoise_step()` and `step_scheduler()` directly, so it does not pass through the `diffuse()`
 wrapper. Its `post_decode()` must flush pending sends before decode. The mixin also implements the runner's

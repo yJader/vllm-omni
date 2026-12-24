@@ -9,6 +9,7 @@ import torch
 
 from vllm_omni.diffusion.distributed import pipeline_parallel as pp_module
 from vllm_omni.diffusion.distributed.cfg_parallel import CFGParallelMixin
+from vllm_omni.diffusion.distributed.group_coordinator import _PendingSend
 from vllm_omni.diffusion.distributed.pipeline_parallel import AsyncLatents, PipelineParallelMixin
 from vllm_omni.diffusion.worker.diffusion_model_runner import DiffusionModelRunner
 from vllm_omni.diffusion.worker.utils import StepRequestState
@@ -187,16 +188,18 @@ def test_release_clears_and_drains_remaining_pp_sends_on_error(pending_feedback,
     runner, state, _, receive_work = pending_feedback
     runner.pipeline = Pipeline()
     failed_send = _Work()
+    payload = _Work()
     trailing_send = _Work()
     send_error = RuntimeError("send failed")
     monkeypatch.setattr(failed_send, "wait", lambda: (_ for _ in ()).throw(send_error))
-    runner.pipeline._pp_send_work = [failed_send, trailing_send]
+    runner.pipeline._pp_send_work = [_PendingSend([failed_send, payload], ()), trailing_send]
 
     with pytest.raises(RuntimeError, match="send failed") as exc:
         runner.release_step_requests([state.request_id])
 
     assert exc.value is send_error
     assert receive_work.waits == 1
+    assert payload.waits == 1
     assert trailing_send.waits == 1
     assert runner.pipeline._pp_send_work == []
     assert runner.input_batch is None
@@ -237,10 +240,14 @@ def test_last_stage_prunes_completed_feedback_without_waiting(monkeypatch):
         assert all(work.waits == 0 for work in works)
 
 
-def _make_step_runner(pipeline, *, pp_size: int) -> DiffusionModelRunner:
+def _make_step_runner(pipeline, monkeypatch, *, pp_size: int) -> DiffusionModelRunner:
     from vllm_omni.diffusion.data import OmniDiffusionConfig
+    from vllm_omni.diffusion.worker import diffusion_model_runner as runner_module
+
+    monkeypatch.setattr(runner_module.current_omni_platform, "is_available", lambda: False)
 
     runner = object.__new__(DiffusionModelRunner)
+    runner._sample_peak_memory_mb = lambda: 0.0
     runner.od_config = OmniDiffusionConfig(
         model="test",
         step_execution=True,
@@ -342,9 +349,9 @@ def test_last_stage_step_scheduler_error_escalates_to_fatal_without_pp0_hang(mon
     monkeypatch.setattr(pp_module, "get_pp_group", lambda: current_group["group"])
 
     pipeline_cls = _make_step_pipeline_class(failing_request_ids={"req-fail"})
-    pp0_runner = _make_step_runner(None, pp_size=2)
+    pp0_runner = _make_step_runner(None, monkeypatch, pp_size=2)
     pp0_runner.pipeline = pipeline_cls(pp0_runner.od_config)
-    pp1_runner = _make_step_runner(None, pp_size=2)
+    pp1_runner = _make_step_runner(None, monkeypatch, pp_size=2)
     pp1_runner.pipeline = pipeline_cls(pp1_runner.od_config)
 
     req = OmniDiffusionRequest(
@@ -424,7 +431,7 @@ def test_per_request_step_scheduler_error_stays_isolated_without_feedback_pairin
     monkeypatch.setattr(pp_module, "get_pp_group", _LastGroup)
 
     pipeline_cls = _make_step_pipeline_class(failing_request_ids={"bad"})
-    runner = _make_step_runner(None, pp_size=pp_size)
+    runner = _make_step_runner(None, monkeypatch, pp_size=pp_size)
     runner.pipeline = pipeline_cls(runner.od_config)
 
     reqs = [

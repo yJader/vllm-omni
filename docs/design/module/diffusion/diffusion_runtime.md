@@ -296,6 +296,27 @@ step execution, initialization fails.
     That guide explains how to select a mode; this page explains what happens
     after the choice is made.
 
+### Step-PP completion
+
+Asynchronous Step-PP separates stage-0 readiness from full step completion.
+The engine may submit the next batch after `pp0_done`, while it retires
+`step_done` results in submission order.
+
+A retired cancellation publishes its terminal output before cleanup waits for
+later submitted batches. Its request ID remains reserved until those batches
+and the worker cleanup RPC finish. Later failures and engine shutdown do not
+append another terminal to that request's stream. Cleanup blocks new batch
+submission until the worker state can be released safely.
+
+A fatal step completion failure marks the executor failed before shutdown.
+The executor's idempotent failure notification tells the inline client that
+the engine is dead after the buffered request error has been consumed.
+
+Concurrent callers share one active `close()` operation. If a worker survives
+the shutdown deadline, the engine retains scheduler KV reservations and
+cancellation signals until a later `close()` stops that worker. Once workers
+have stopped, a retry only needs to finish scheduler and signal cleanup.
+
 ## Request state and identity
 
 The scheduler is the source of truth for an admitted request. Its normal state
@@ -492,8 +513,12 @@ before detaching the runner and closing imported weights. The default manager
 retains the pipeline even when no adapter is loaded. A cleanup failure poisons
 the consumer session; it does not authorize the provider to release its weights.
 
-`DiffusionEngine.close()` is idempotent. It stops the busy loop, wakes pending
-streams with an error, closes scheduler state, and shuts down the executor.
+`DiffusionEngine.close()` is idempotent. It stops the busy loop and wakes
+pending streams with an error. Close, failure, and normal completion compete
+for a single terminal output per queue, even when the request ID is reused.
+Concurrent callers wait for the current close to finish. The engine releases
+scheduler reservations only after the executor stops. If teardown fails,
+a later close retries the unfinished work and skips an already stopped executor.
 
 - **`mp`**: the executor asks workers to stop, waits for them, then terminates
   workers that miss the grace period. Shutdown marks unfinished RPC and
